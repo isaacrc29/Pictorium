@@ -292,3 +292,4 @@ Setup guides: [index](docs/setup-guides.md) · [Stremio addon](docs/discord-stre
 * Fonts shipped with the app (Inter, Noto Sans Symbols 2, Rubik, Barlow Condensed, Oswald) are SIL Open Font License 1.1; the complete version-matched license texts with copyright notices are bundled in [src/assets/fonts/licenses/](src/assets/fonts/licenses/) — see [src/assets/fonts/README.md](src/assets/fonts/README.md) for per-family sources, revisions, SHA256 hashes and verification evidence.
 * This project is AGPL-3.0; external data, artwork, fonts and trademarks keep their own licenses and owners. All trademarks belong to their respective owners; no endorsement by any data provider is claimed.
 * Outstanding notices: per-source license/attribution auditing is not complete (notably local badge/logo assets and Fribb/anime-lists upstream terms). This section will be updated as the audit progresses; it does not claim the legal review is finished.
+* 
