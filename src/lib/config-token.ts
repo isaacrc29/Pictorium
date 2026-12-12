@@ -6,7 +6,7 @@
  */
 
 import { SEPARATE_BOTTOM_COLORS } from "@/lib/badge-styles"
-import { frameFieldSchemas, landFrameFieldSchemas, variantFrameFieldSchemas } from "@/lib/badge-frame"
+import { frameSlotSchema, frameFieldSchemas, landFrameFieldSchemas, variantFrameFieldSchemas } from "@/lib/badge-frame"
 import { BADGE_OVERFLOW_MODES } from "@/lib/badge-overflow"
 import { LOGO_ANCHORS } from "@/lib/logo-layout"
 import { QUALITY_ANCHORS, SEPARATE_ANCHORS, BOTTOM_ANCHORS, TOP_BADGE_ANCHORS, EXTRA_BADGE_ANCHORS } from "@/lib/badge-anchor"
@@ -17,7 +17,7 @@ import { clamp } from "@/lib/image-utils"
 import { envWithFallback } from "@/lib/env-compat"
 import { BADGE_STYLES, RANKING_BADGE_STYLES, QUALITY_BADGE_STYLES, AGE_BADGE_STYLES, AWARD_BADGE_MODES, BADGE_FONTS, SEPARATE_RATINGS_STYLES, EXTRA_BADGE_STYLES, EXTRA_BADGE_FOLLOW_RANK } from "@/lib/badge-styles"
 import { POSTER_LAYOUTS, POSTER_FRESH_SCOPES, NETWORK_LOGO_POSITIONS } from "@/lib/types"
-import { QUALITY_GROUP_LAYOUTS } from "@/lib/badge-styles"
+import { QUALITY_GROUP_LAYOUTS, THUMBNAIL_BADGE_STYLES } from "@/lib/badge-styles"
 import { retiredBadgeFamilyBindingsSchema } from "@/lib/validation"
 import { MAX_DISABLED_NETWORKS } from "@/lib/network-keys"
 import { parseGenericVariantId } from "@/lib/streaming-catalogs"
@@ -186,6 +186,8 @@ export const configTokenSchema = z.object({
   /** Quality group layout (flat-only): absent = stacked (colonna storica). */
   qualityGroupLayout: z.enum(QUALITY_GROUP_LAYOUTS).nullable().optional(),
   autoRotateClean: z.boolean(),
+  /** Default rotazione sfondi landscape: opzionale per back-compat (token vecchi validi). */
+  defaultAutoRotateBackdrop: z.boolean().optional(),
   /** Default rotazione poster (Solo clean / Clean + lingua): opzionale per back-compat. */
   defaultRotationIncludeNonClean: z.boolean().optional(),
   defaultRotationIncludeOriginal: z.boolean().optional(),
@@ -202,6 +204,7 @@ export const configTokenSchema = z.object({
   uppercaseBottom: z.boolean().optional(),
   // Maiuscolo badge sopra (extra, ranking/nastro, caption premi) (default OFF: assente = resa storica).
   uppercaseTop: z.boolean().optional(),
+  separateNativeScale: z.boolean().optional(),
   // Colore forzato barra/pill rating separati (default auto: assente = resa storica).
   sepColor: z.enum(SEPARATE_BOTTOM_COLORS).optional(),
   // customBadge con limite di lunghezza (finding 8): un valore illimitato
@@ -263,7 +266,7 @@ export const configTokenSchema = z.object({
   // URLs match the settings preview. Absent/invalid = renderer defaults
   // (pill / tr / 0 / 0 / no blur / imdb); bounds re-checked at every read.
   thumbnailBadgeStyle: z
-    .enum(["pill", "bordo", "vetro", "branded", "naked", "score", "circle", "dot"])
+    .enum([...THUMBNAIL_BADGE_STYLES, "dot"])
     // Backward-compatible alias: the retired `dot` id (round score badge) is
     // normalized to the canonical `circle`, so old config tokens keep working
     // without ever persisting the legacy value.
@@ -274,7 +277,7 @@ export const configTokenSchema = z.object({
   thumbnailOffsetY: z.number().min(-2000).max(2000).optional(),
   thumbnailBadgeScale: z.number().min(10).max(200).optional(),
   thumbnailBlur: z.boolean().optional(),
-  thumbnailVoteSource: z.enum(["imdb", "tmdb"]).optional(),
+  thumbnailVoteSource: z.enum(["imdb", "tmdb", "both"]).optional(),
   // Daily episode-thumbnail still rotation (meta-only, flat). Absent = OFF:
   // /meta keeps the historical fixed still and byte-identical bodies.
   thumbnailRotation: z.boolean().optional(),
@@ -285,6 +288,8 @@ export const configTokenSchema = z.object({
   // Layout of the filler banner (meta-only, flat): `corner` is the historical
   // compact chip and also the absent default; `strip` is the full-width plate.
   thumbnailFillerStyle: z.enum(["corner", "strip", "notch"]).optional(),
+  thumbnailStackFrame: frameSlotSchema,
+  thumbnailFillerFrame: frameSlotSchema,
   hubMode: z.enum(["all", "catalogs", "search"]).optional(),
   // Regione classifiche (codice JW "IT"/"US"... o slug FlixPatrol): validazione
   // lasca di proposito, la normalizzazione fail-closed avviene in risoluzione.

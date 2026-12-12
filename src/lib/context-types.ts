@@ -89,13 +89,6 @@ export interface PictoriumCtx {
   urlPatternNuvio: string
   urlPatternNuvioImdb: string
   urlPatternNuvioAuto: string
-  /**
-   * Modalità dei template AIO/Custom: "follow" (Segui il mio spazio, live=1,
-   * nessun visuale congelato) o "fixed" (Impostazioni fisse nel link,
-   * comportamento attuale). Riguarda solo gli URL poster, mai il manifest.
-   */
-  linkMode: "follow" | "fixed"
-  setLinkMode: React.Dispatch<React.SetStateAction<"follow" | "fixed">>
   lang: string
   openSections: Record<string, boolean>
   toggleSection: (k: string) => void

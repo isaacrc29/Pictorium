@@ -5,8 +5,9 @@ import type { AgeEmphasisStyle, TextLogoStyle } from "./badge-svg-shared"
 export { buildNetflixRankBadgeSVG } from "./badge-svg-shared"
 import type { GenreParts } from "./badge-svg-shared"
 import { normalizeBadgeFont } from "./badge-svg-shared"
-import type { BadgeStyle, RankingBadgeStyle, BadgeFont } from "./badge-styles"
+import type { BadgeStyle, RankingBadgeStyle, BadgeFont, NotchEdge } from "./badge-styles"
 import { isRibbonRankingStyle } from "./badge-styles"
+import type { BadgeBleed } from "./poster-render-helpers"
 
 
 // NOTE: i badge risolvono i font via `fontFiles` in renderSVG (fontdb resvg).
@@ -236,11 +237,11 @@ export async function buildExtraBadgeSVG(
   detached = false,
   /** Font dei testi (default "inter" = resa storica). */
   font: BadgeFont = "inter",
-): Promise<{ png: Buffer; w: number; h: number } | null> {
+): Promise<{ png: Buffer; w: number; h: number; bleed?: BadgeBleed } | null> {
   // Ricetta unica in badge-svg-shared: qui solo resvg.
   const result = buildHouseExtraSvg({ label, pw, topLight, style: badgeStyle, accentColor, detached, font })
   const png = await renderSVG(result.svg, result.w)
-  return { png, w: result.w, h: result.h }
+  return { png, w: result.w, h: result.h, ...(result.bleed ? { bleed: result.bleed } : {}) }
 }
 
 // --- Genre badge ---
@@ -252,13 +253,15 @@ export async function buildGenreBadgeSVG(
   scale = 100,
   /** Font dei testi (default "inter" = resa storica). */
   font: BadgeFont = "inter",
-): Promise<{ png: Buffer; w: number; h: number } | null> {
+  /** Solo `notch-*`: bordo di attacco. Se passato, il risultato porta anche il `bleed` (rect del corpo). */
+  notchEdge?: NotchEdge,
+): Promise<{ png: Buffer; w: number; h: number; bleed?: BadgeBleed } | null> {
   // Ricetta unica in badge-svg-shared: qui solo resvg.
   const voteStr = voteAverage ? voteAverage.toFixed(1) : ""
   const yearStr = year || ""
-  const result = buildHouseGenreSvg({ genreName, voteStr, yearStr, pw, style, accentColor, bottomLight, parts, scale, font })
+  const result = buildHouseGenreSvg({ genreName, voteStr, yearStr, pw, style, accentColor, bottomLight, parts, scale, font, notchEdge })
   const png = await renderSVG(result.svg, result.w)
-  return { png, w: result.w, h: result.h }
+  return { png, w: result.w, h: result.h, ...(notchEdge && result.body ? { bleed: result.body } : {}) }
 }
 
 export async function renderGenreBadge(
@@ -266,8 +269,9 @@ export async function renderGenreBadge(
   year?: string, style?: BadgeStyle, accentColor?: string, bottomLight?: boolean, parts?: GenreParts,
   scale = 100,
   font: BadgeFont = "inter",
-): Promise<{ png: Buffer; w: number; h: number }> {
-  const r = await buildGenreBadgeSVG(genreName, voteAverage, pw, year, style, accentColor, bottomLight, parts, scale, font)
+  notchEdge?: NotchEdge,
+): Promise<{ png: Buffer; w: number; h: number; bleed?: BadgeBleed }> {
+  const r = await buildGenreBadgeSVG(genreName, voteAverage, pw, year, style, accentColor, bottomLight, parts, scale, font, notchEdge)
   if (r) return r
   throw new Error(`SVG genre badge failed: ${genreName}`)
 }
@@ -291,13 +295,13 @@ export async function buildRankingBadgeSVG(
   ribbonLabel?: string,
   /** Font dei testi (default "inter" = resa storica). */
   font: BadgeFont = "inter",
-): Promise<{ png: Buffer; w: number; h: number } | null> {
+): Promise<{ png: Buffer; w: number; h: number; bleed?: BadgeBleed } | null> {
   // Ricetta unica in badge-svg-shared: qui solo resvg.
   // I nastri mostrano il sottotitolo periodo (`ribbonLabel`, es. "Oggi") o la
   // label passata per gli anime ("Anime"); senza = nastro senza sottotitolo.
   const result = buildHouseRankingSvg({ rank, label: isRibbonRankingStyle(badgeStyle) ? (ribbonLabel ?? "") : label, pw, topLight, style: badgeStyle, accentColor, side, isAnime, detached, accentFill, font })
   const png = await renderSVG(result.svg, result.w)
-  return { png, w: result.w, h: result.h }
+  return { png, w: result.w, h: result.h, ...(result.bleed ? { bleed: result.bleed } : {}) }
 }
 
 export async function renderRankingBadge(
@@ -310,7 +314,7 @@ export async function renderRankingBadge(
   ribbonLabel?: string,
   /** Font dei testi (default "inter" = resa storica). */
   font: BadgeFont = "inter",
-): Promise<{ png: Buffer; w: number; h: number }> {
+): Promise<{ png: Buffer; w: number; h: number; bleed?: BadgeBleed }> {
   const r = await buildRankingBadgeSVG(rank, pw, label, topLight, badgeStyle, accentColor, side, isAnime, detached, accentFill, ribbonLabel, font)
   if (r) return r
   throw new Error(`SVG ranking badge failed: rank=${rank}`)
@@ -322,7 +326,7 @@ export async function renderExtraBadge(
   detached = false,
   /** Font dei testi (default "inter" = resa storica). */
   font: BadgeFont = "inter",
-): Promise<{ png: Buffer; w: number; h: number }> {
+): Promise<{ png: Buffer; w: number; h: number; bleed?: BadgeBleed }> {
   const r = await buildExtraBadgeSVG(label, pw, topLight, badgeStyle, accentColor, detached, font)
   if (r) return r
   throw new Error(`SVG extra badge failed: ${label}`)

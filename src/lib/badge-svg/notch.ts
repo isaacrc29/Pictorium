@@ -179,11 +179,16 @@ export function notchMaterialSkin(args: {
     }
   }
   if (material === "inchiostro") {
+    // La lastra inchiostro è quasi nera per costruzione: sui fondi scuri il
+    // corpo misura ~1.1:1 e la sagoma sparisce (resta solo il testo). Un filo
+    // di luce sul contorno ridisegna la forma senza cambiare il materiale:
+    // niente ombra (allargherebbe la sagoma, come il vetro) e stroke tenuto
+    // dentro il box dal path, quindi footprint e geometria invariati.
     return {
       fill: a ? mixHex(a, -0.82) : "#0C0D11",
       ink: "rgba(255,255,255,0.92)",
       defs: "",
-      stroke: "",
+      stroke: ` stroke="rgba(255,255,255,0.28)" stroke-width="1.2"`,
       filter: ` filter="url(#tds)"`,
     }
   }
@@ -233,7 +238,7 @@ export function buildNotchSvg(genreName: string, voteStr: string, yearStr: strin
   })
   const textParts = buildGenreTextFlow({ genreName, voteStr, yearStr, fs, centerX: bodyX + boxW / 2, y: bodyY + boxH / 2, parts, starFill: skin.starFill, font })
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${renderW}" height="${renderH}" viewBox="0 0 ${renderW} ${renderH}"><defs>${STAR_GRADIENT_DEF}${skin.defs}${TOP_SHADOW_FILTER}</defs><path d="${d}" fill="${skin.fill}"${skin.stroke}${skin.filter}/><g fill="${skin.ink}">${textParts}</g></svg>`
-  return { svg, w: renderW, h: renderH }
+  return { svg, w: renderW, h: renderH, body: { x: bodyX, y: bodyY, w: boxW, h: boxH } }
 }
 
 

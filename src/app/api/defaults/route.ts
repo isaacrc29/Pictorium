@@ -1,7 +1,7 @@
 import { LOGO_ANCHORS } from "@/lib/logo-layout"
 import { SEPARATE_BOTTOM_COLORS } from "@/lib/badge-styles"
 import { BADGE_OVERFLOW_MODES } from "@/lib/badge-overflow"
-import { FRAME_KEYS, LAND_FRAME_KEYS, VARIANT_FRAME_KEYS, frameFieldSchemas, landFrameFieldSchemas, variantFrameFieldSchemas } from "@/lib/badge-frame"
+import { frameSlotSchema, FRAME_KEYS, LAND_FRAME_KEYS, VARIANT_FRAME_KEYS, frameFieldSchemas, landFrameFieldSchemas, variantFrameFieldSchemas } from "@/lib/badge-frame"
 import { QUALITY_ANCHORS, SEPARATE_ANCHORS, BOTTOM_ANCHORS, TOP_BADGE_ANCHORS, EXTRA_BADGE_ANCHORS } from "@/lib/badge-anchor"
 import { NextRequest } from "next/server"
 import { getServerDefaultsChecked, setServerDefaults, getServerDefaultsForUser, getStoredUserDefaults, setServerDefaultsForUser, getInstanceEnvDefaults, type ServerDefaults } from "@/lib/server-defaults"
@@ -17,7 +17,7 @@ const PRE_EFFECTS_SCHEMA = z.string().regex(/^(0|[bgl]{1,3})$/)
 import { MAX_DISABLED_NETWORKS } from "@/lib/network-keys"
 import { BADGE_STYLES, RANKING_BADGE_STYLES, QUALITY_BADGE_STYLES, AGE_BADGE_STYLES, AWARD_BADGE_MODES, BADGE_FONTS, SEPARATE_RATINGS_STYLES, EXTRA_BADGE_STYLES, EXTRA_BADGE_FOLLOW_RANK } from "@/lib/badge-styles"
 import { POSTER_LAYOUTS, POSTER_FRESH_SCOPES, NETWORK_LOGO_POSITIONS } from "@/lib/types"
-import { QUALITY_GROUP_LAYOUTS } from "@/lib/badge-styles"
+import { QUALITY_GROUP_LAYOUTS, THUMBNAIL_BADGE_STYLES } from "@/lib/badge-styles"
 import { readJsonBody, BodyTooLargeError, DEFAULT_MAX_BODY_BYTES } from "@/lib/read-body"
 import { envWithFallback } from "@/lib/env-compat"
 import { SHAPE_FLAT_TO_LANDSCAPE, snapshotMissingLandscape } from "@/lib/visual-presets"
@@ -25,6 +25,7 @@ import { qualityMarkListSchema, retiredBadgeFamilyBindingsSchema } from "@/lib/v
 import { parseGenericVariantId } from "@/lib/streaming-catalogs"
 import { isLandscapeResetKey, sanitizeLandscapeReset } from "@/lib/landscape-reset"
 import { getInstanceKeyStatus } from "@/lib/instance-keys"
+import { BEST_FIT_GLOBAL } from "@/lib/best-fit-config"
 
 const log = createLogger("defaults")
 
@@ -104,6 +105,7 @@ const defaultsSchema = z.object({
   // renderer already fails closed on unknown ids).
   videoFormats: qualityMarkListSchema.nullable().optional(),
   defaultVideoFormats: qualityMarkListSchema.nullable().optional(),
+  logoShadow: z.boolean().optional(),
   blurEnabled: z.boolean().optional(),
   blurIntensity: z.number().optional(),
   blurFade: z.number().optional(),
@@ -183,6 +185,7 @@ const defaultsSchema = z.object({
   uppercaseBottom: z.boolean().optional(),
   // Maiuscolo badge sopra (extra, ranking/nastro, caption premi) (default OFF: assente = resa storica).
   uppercaseTop: z.boolean().optional(),
+  separateNativeScale: z.boolean().optional(),
   // Colore forzato barra/pill rating separati (default auto: assente = resa storica).
   sepColor: z.enum(SEPARATE_BOTTOM_COLORS).optional(),
   defaultLogoFitEnabled: z.boolean().optional(),
@@ -222,7 +225,7 @@ const defaultsSchema = z.object({
   // Miniature visual choices (default renderer look: pill/tr/0/0/no blur/imdb).
   // Meta-only: stored so the /meta composited URL matches the preview exactly.
   thumbnailBadgeStyle: z
-    .enum(["pill", "bordo", "vetro", "branded", "naked", "score", "circle", "dot"])
+    .enum([...THUMBNAIL_BADGE_STYLES, "dot"])
     // Backward-compatible alias: the retired `dot` id (round score badge) is
     // normalized to the canonical `circle`, so stored/defaults payloads from
     // older clients keep working without persisting the legacy value.
@@ -233,7 +236,7 @@ const defaultsSchema = z.object({
   thumbnailOffsetY: z.number().min(-2000).max(2000).optional(),
   thumbnailBadgeScale: z.number().min(10).max(200).optional(),
   thumbnailBlur: z.boolean().optional(),
-  thumbnailVoteSource: z.enum(["imdb", "tmdb"]).optional(),
+  thumbnailVoteSource: z.enum(["imdb", "tmdb", "both"]).optional(),
   // Daily still rotation for composed episode thumbnails (default OFF: absent
   // keeps the fixed still and byte-identical /meta bodies).
   thumbnailRotation: z.boolean().optional(),
@@ -243,6 +246,9 @@ const defaultsSchema = z.object({
   // Banner layout for composed episode thumbnails: `corner` (default compact
   // chip, absent render) or `strip` (full-width top plate). Display-only, flat.
   thumbnailFillerStyle: z.enum(["corner", "strip", "notch"]).optional(),
+  // Cornici miniature (permille `x,y,w,h` o "0"): pila voto/custom e chip filler.
+  thumbnailStackFrame: frameSlotSchema,
+  thumbnailFillerFrame: frameSlotSchema,
   region: z.string().max(32).optional(),
   // UI language (sanitized at read via isSupportedUiLang, like `region`).
   lang: z.string().max(8).optional(),
@@ -470,7 +476,11 @@ export async function GET(req: NextRequest) {
     if (!(await checkUserAuth(req, scoped))) return userAuthResponse()
     // Namespace: effettivo utente, mai serverKeys (slice 2 per le chiavi).
     const d = await getServerDefaultsForUser(scoped)
-    return Response.json({ ...d })
+    // Interruttore d'istanza del best-fit: flag PUBBLICO (solo "on"/"off"/
+    // "auto"), l'editor lo usa per mostrare lo stato effettivo invece del solo
+    // toggle utente — con l'env a "on" il server forza il best-fit e il client
+    // deve saperlo, altrimenti preview e poster divergono.
+    return Response.json({ ...d, bestFitGlobal: BEST_FIT_GLOBAL })
   }
   const d = await getServerDefaultsChecked()
   // Flag pubblici (solo booleani): dicono al client se l'istanza ha chiavi
@@ -496,9 +506,9 @@ export async function GET(req: NextRequest) {
       mdblistApiKey: envWithFallback("MDBLIST_KEY") || process.env.MDBLIST_API_KEY || "",
       tvdbApiKey: envWithFallback("TVDB_API_KEY") || process.env.TVDB_API_KEY || "",
     }
-    return Response.json({ ...d, hasInstanceKeys, serverKeys })
+    return Response.json({ ...d, hasInstanceKeys, serverKeys, bestFitGlobal: BEST_FIT_GLOBAL })
   }
-  return Response.json({ ...d, hasInstanceKeys })
+  return Response.json({ ...d, hasInstanceKeys, bestFitGlobal: BEST_FIT_GLOBAL })
 }
 
 export async function PUT(req: NextRequest) {

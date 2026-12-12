@@ -25,15 +25,6 @@ interface InstallModalProps {
   posterUrlPatternNuvio?: string
   posterUrlPatternNuvioImdb?: string
   posterUrlPatternNuvioAuto?: string
-  /**
-   * Modalità template poster (controllata dal context): "follow" = Segui il
-   * mio spazio (live=1, nessun visuale congelato), "fixed" = Impostazioni
-   * fisse nel link. Riguarda solo gli URL poster, mai il manifest.
-   */
-  linkMode?: "follow" | "fixed"
-  onLinkModeChange?: (m: "follow" | "fixed") => void
-  /** Spazio utente attivo: con spazio, il default iniziale è "follow". */
-  hasUserSpace?: boolean
 }
 
 type InstallTab = "stremio" | "aio" | "nuvio"
@@ -140,9 +131,6 @@ export function InstallModal({
   posterUrlPatternNuvio,
   posterUrlPatternNuvioImdb,
   posterUrlPatternNuvioAuto,
-  linkMode: controlledLinkMode,
-  onLinkModeChange,
-  hasUserSpace,
 }: InstallModalProps) {
   const { t } = useT()
   // Device config token (local-only spaces): the install carries the device
@@ -154,10 +142,6 @@ export function InstallModal({
   const [copied, setCopied] = useState(false)
   // Quale placeholder id usa il template: Auto (default), TMDB o IMDb.
   const [patternKind, setPatternKind] = useState<"tmdb" | "imdb" | "auto">("auto")
-  // Modalità template poster: "follow" / "fixed"
-  const [internalLinkMode, setInternalLinkMode] = useState<"follow" | "fixed">(hasUserSpace ? "follow" : "fixed")
-  const linkMode = controlledLinkMode ?? internalLinkMode
-  const setLinkMode = onLinkModeChange ?? setInternalLinkMode
   const [qrSvg, setQrSvg] = useState<string>("")
   const [baseManifestUrl, setBaseManifestUrl] = useState(propManifestUrl || "")
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -352,14 +336,14 @@ export function InstallModal({
   }
 
   const tabClass = (selected: boolean) =>
-    `flex-1 py-1.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${FOCUS_RING} ${
+    `flex-auto whitespace-nowrap py-2.5 sm:py-1.5 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-sm font-semibold transition cursor-pointer ${FOCUS_RING} ${
       selected
         ? "bg-white/15 text-foreground shadow-sm border border-white/10"
         : "text-zinc-400 hover:text-zinc-200 hover:bg-white/5"
     }`
 
   const hubModeClass = (selected: boolean) =>
-    `py-2 px-2.5 rounded-xl text-center text-xs sm:text-sm font-semibold transition cursor-pointer border ${FOCUS_RING} ${
+    `py-2.5 sm:py-2 px-2.5 rounded-xl text-center text-xs sm:text-sm font-semibold transition cursor-pointer border ${FOCUS_RING} ${
       selected
         ? "bg-accent-orange/15 border-accent-orange/50 text-foreground shadow-sm"
         : "bg-white/[0.03] border-white/10 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
@@ -398,7 +382,7 @@ export function InstallModal({
 
         {/* Content */}
         <div className="p-4 sm:p-5 space-y-4">
-          {/* Schede Stremio · AIOMetadata · Nuvio */}
+          {/* Schede Add-on · Custom URL · Custom URL Nuvio */}
           {hasTabs && (
             <div
               role="tablist"
@@ -477,29 +461,29 @@ export function InstallModal({
                 </p>
               </div>
 
-              {/* 4. Pulsante principale a larghezza piena */}
-              <a
-                href={stremioDeepLink}
-                className={`w-full py-2.5 px-4 rounded-xl bg-accent-orange-strong hover:bg-accent-orange-strong/90 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-md shadow-accent-orange/20 active:scale-[0.98] ${FOCUS_RING}`}
+              {/* 4. Pulsante principale: copia link, grande e arancione */}
+              <button
+                type="button"
+                onClick={handleCopy}
+                className={`w-full py-3 px-4 rounded-xl border font-semibold text-sm sm:text-base flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer ${FOCUS_RING} ${
+                  copied
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm"
+                    : "bg-accent-orange-strong hover:bg-accent-orange-strong/90 text-white border-transparent shadow-md shadow-accent-orange/20"
+                }`}
               >
-                <Download className="w-4 h-4" />
-                <span>{t("ui.installInApp")}</span>
-              </a>
+                {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                <span>{copied ? t("ui.manifestCopied") : t("ui.copyManifest")}</span>
+              </button>
 
-              {/* 5. Azioni secondarie "Copia link" e "Apri Stremio Web" */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className={`w-full py-2 px-3 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 transition active:scale-[0.98] cursor-pointer ${FOCUS_RING} ${
-                    copied
-                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm"
-                      : "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 border-white/10"
-                  }`}
+              {/* 5. Azioni secondarie grigie: installa in app, Stremio Web, Nuvio */}
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2">
+                <a
+                  href={stremioDeepLink}
+                  className={`w-full py-2 px-3 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs sm:text-sm font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors ${FOCUS_RING}`}
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-zinc-400" />}
-                  <span>{copied ? t("ui.manifestCopied") : t("ui.copyManifest")}</span>
-                </button>
+                  <Download className="w-3.5 h-3.5 text-zinc-400" />
+                  <span>{t("ui.installInApp")}</span>
+                </a>
                 <a
                   href={stremioWebLink}
                   target="_blank"
@@ -507,6 +491,16 @@ export function InstallModal({
                   className={`w-full py-2 px-3 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs sm:text-sm font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors ${FOCUS_RING}`}
                 >
                   <span>{t("ui.openWebStremio")}</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+                </a>
+                {/* Link rapido a Nuvio (nome proprio, non tradotto) */}
+                <a
+                  href="https://nuvio.tv"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`min-[400px]:col-span-2 w-full py-2 px-3 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs sm:text-sm font-medium text-zinc-300 hover:text-white flex items-center justify-center gap-1.5 transition-colors ${FOCUS_RING}`}
+                >
+                  <span>Nuvio</span>
                   <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
                 </a>
               </div>
@@ -567,12 +561,6 @@ export function InstallModal({
                   )}
                 </div>
 
-                {/* Breve indicazione modalità corrente */}
-                <p dir="auto" className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                  <strong className="text-zinc-200">{t(linkMode === "follow" ? "ui.linkModeFollow" : "ui.linkModeFixed")}</strong>:{" "}
-                  {t(linkMode === "follow" ? "ui.linkModeFollowSub" : "ui.linkModeFixedSub")}
-                </p>
-
                 {/* Opzioni avanzate */}
                 <details className="text-xs sm:text-sm border border-white/10 bg-white/[0.02] rounded-xl overflow-hidden group">
                   <summary
@@ -597,15 +585,6 @@ export function InstallModal({
                         <option value="imdb">IMDb ID</option>
                       </select>
                     </div>
-                    <label className="flex items-center gap-2.5 cursor-pointer text-zinc-300 hover:text-white">
-                      <input
-                        type="checkbox"
-                        checked={linkMode === "fixed"}
-                        onChange={(e) => setLinkMode(e.target.checked ? "fixed" : "follow")}
-                        className="h-4 w-4 rounded border-zinc-700 bg-zinc-900 text-accent-orange focus:ring-accent-orange cursor-pointer"
-                      />
-                      <span>{t("ui.linkModeFixed")}</span>
-                    </label>
                   </div>
                 </details>
               </div>
@@ -631,12 +610,6 @@ export function InstallModal({
                   copyLabel={t("ui.aiomLinkTitle")}
                 />
 
-                {/* Breve indicazione modalità corrente */}
-                <p dir="auto" className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                  <strong className="text-zinc-200">{t(linkMode === "follow" ? "ui.linkModeFollow" : "ui.linkModeFixed")}</strong>:{" "}
-                  {t(linkMode === "follow" ? "ui.linkModeFollowSub" : "ui.linkModeFixedSub")}
-                </p>
-
                 {/* Opzioni avanzate */}
                 <details className="text-xs sm:text-sm border border-white/10 bg-white/[0.02] rounded-xl overflow-hidden group">
                   <summary
@@ -661,15 +634,6 @@ export function InstallModal({
                         <option value="imdb">IMDb ID</option>
                       </select>
                     </div>
-                    <label className="flex items-center gap-2.5 cursor-pointer text-zinc-300 hover:text-white">
-                      <input
-                        type="checkbox"
-                        checked={linkMode === "fixed"}
-                        onChange={(e) => setLinkMode(e.target.checked ? "fixed" : "follow")}
-                        className="h-4 w-4 rounded border-zinc-700 bg-zinc-900 text-accent-orange focus:ring-accent-orange cursor-pointer"
-                      />
-                      <span>{t("ui.linkModeFixed")}</span>
-                    </label>
                   </div>
                 </details>
               </div>

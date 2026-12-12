@@ -99,8 +99,10 @@ export type BuildUrlPatternsEditor = Pick<PosterEditorCtx,
   | "defaultTopBadgeScale"
   | "defaultTopShade"
   | "defaultTopShadeHeight"
+  | "defaultLogoShadow"
   | "defaultUppercaseBottom"
   | "defaultUppercaseTop"
+  | "defaultSeparateNativeScale"
   | "defaultVideoFormats"
   | "extraBadgeAnchor"
   | "extraBadgeOffsetX"
@@ -158,7 +160,6 @@ export interface BuildUrlPatternsInputs {
   instanceHasTmdbKey: boolean
   landscapeDefaults: LandscapeServerDefaults
   lang: string
-  linkMode: "follow" | "fixed"
   localConfigToken: string | null
   mdblistApiKey: string
   previewId: string | null
@@ -256,8 +257,10 @@ export function buildUrlPatterns(ed: BuildUrlPatternsEditor, p: BuildUrlPatterns
     defaultTopBadgeScale,
     defaultTopShade,
     defaultTopShadeHeight,
+    defaultLogoShadow,
     defaultUppercaseBottom,
     defaultUppercaseTop,
+    defaultSeparateNativeScale,
     defaultVideoFormats,
     extraBadgeAnchor,
     extraBadgeOffsetX,
@@ -308,7 +311,7 @@ export function buildUrlPatterns(ed: BuildUrlPatternsEditor, p: BuildUrlPatterns
     topShadeHeight,
     videoFormats,
   } = ed
-  const { currentUserId, instanceHasMdblistKey, instanceHasTmdbKey, landscapeDefaults, lang, linkMode, localConfigToken, mdblistApiKey, previewId, serverKeyStatus, tmdbKey } = p
+  const { currentUserId, instanceHasMdblistKey, instanceHasTmdbKey, landscapeDefaults, lang, localConfigToken, mdblistApiKey, previewId, serverKeyStatus, tmdbKey } = p
   const noPreview = !previewId
   // Template WYSIWYG: a titolo aperto la sfumatura segue il profilo del
   // formato in editing (landscapeBlur in orizzontale), come la preview.
@@ -359,6 +362,7 @@ export function buildUrlPatterns(ed: BuildUrlPatternsEditor, p: BuildUrlPatterns
     badgeFont: noPreview ? defaultBadgeFont : badgeFont,
     uppercaseBottom: defaultUppercaseBottom,
     uppercaseTop: defaultUppercaseTop,
+    separateNativeScale: defaultSeparateNativeScale,
     sepColor: defaultSepColor,
     qualityBadgeStyle: noPreview ? defaultQualityBadgeStyle : qualityBadgeStyle,
     qualityGroupLayout: noPreview ? tmplQgl : qualityGroupLayout,
@@ -390,6 +394,7 @@ export function buildUrlPatterns(ed: BuildUrlPatternsEditor, p: BuildUrlPatterns
     tintStrength: noPreview ? defaultTintStrength : tmplLandscape ? landscapeBlur.tintStrength : tintStrength,
     topShade: noPreview ? defaultTopShade : tmplLandscape ? landscapeBlur.topShade : topShade,
     topShadeHeight: noPreview ? defaultTopShadeHeight : tmplLandscape ? landscapeBlur.topShadeHeight : topShadeHeight,
+    logoShadow: defaultLogoShadow,
     networkLogo: noPreview ? defaultNetworkLogo : networkLogo,
     networkLogoPosition: noPreview ? defaultNetworkLogoPosition : networkLogoPosition,
     logoAnchor: noPreview ? defaultLogoAnchor : logoAnchor,
@@ -460,8 +465,9 @@ export function buildUrlPatterns(ed: BuildUrlPatternsEditor, p: BuildUrlPatterns
     // dal server: solo i booleani di presenza.
     omitApiKey: instanceHasTmdbKey || serverKeyStatus?.tmdb === true,
     omitMdblistKey: instanceHasMdblistKey || serverKeyStatus?.mdblist === true,
-    // Segui-spazio: omette i visuali (il server li risolve dallo spazio).
-    followSpace: linkMode === "follow",
+    // I template seguono sempre lo spazio: il builder omette i visuali (il
+    // server li risolve dallo spazio/istanza).
+    followSpace: true,
   }
   return {
     urlPattern: buildUrlPattern({ ...base, idPlaceholder: "{tmdb_id}" }),

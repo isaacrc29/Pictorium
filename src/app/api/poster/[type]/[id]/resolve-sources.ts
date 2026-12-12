@@ -3,9 +3,7 @@ import { getImages, getDetails, getDetailsWithExternalIds, type TMDBImage, type 
 import { effectiveMappingForShape, type Mapping } from "@/lib/types"
 import type { RegionDef } from "@/lib/regions"
 import type { ServerDefaults } from "@/lib/server-defaults"
-import { effectiveDefaultsForShape } from "@/lib/server-defaults-shape"
-import { resolvePosterLayout } from "@/lib/poster-config"
-import { resolveLogoAnchor } from "@/lib/logo-layout"
+import { resolvePosterLayout, resolveLogoFitGeometry } from "@/lib/poster-config"
 import { BEST_FIT_GLOBAL, resolveLogoFitEnabled } from "@/lib/best-fit-config"
 import { AUTO_FIT_FETCH_TIMEOUT_MS, selectAutoFitCandidates, selectBestLogoFitPosterPath } from "@/lib/poster-auto-fit"
 import { matchTMDBStudios } from "@/lib/awards"
@@ -52,6 +50,8 @@ export interface SourceResolutionContext {
   readonly earlyEffMapping: Mapping | null
   readonly sd: ServerDefaults
   readonly configOverride: PosterAdmission["configOverride"]
+  /** Token config presente in richiesta: entra in `hasQuery` come nel render. */
+  readonly configToken: string | null
   readonly posterRegion: RegionDef
   readonly canonicalLang: string | null
   readonly isLandscape: boolean
@@ -282,6 +282,10 @@ export async function resolveMappingSources(
   return { showBadges, rankingBadges }
 }
 
+/** Code-unit order: identical on every instance, whatever its locale. */
+const byFilePath = (a: TMDBImage, b: TMDBImage): number =>
+  a.file_path < b.file_path ? -1 : a.file_path > b.file_path ? 1 : 0
+
 /**
  * Ramo automatico (titolo non salvato): details/images/external_ids TMDB con
  * session cache, scelta poster/logo/backdrop (best-fit, rotazione dinamica,
@@ -299,17 +303,28 @@ export async function resolveAutoSources(
     dynamicRotationIncludeNonClean, dynamicRotationIncludeOriginal, effTmdbKey, effMdblistKey, effSimklKey, reqRatingSources,
     renderAbort, queryBackdrop, queryLogo, queryPortraitBase,
   } = ctx
-  // Ancora del logo per lo scoring best-fit: stessa catena del render
-  // (`resolveLogoAnchor`), ma solo con layout Standard (Fresh/Card la ignorano).
-  // Layout non Standard o ancora assente = "auto" = zona storica invariata.
+  // Geometria del logo per lo scoring best-fit: stessa catena del render,
+  // calcolata qui sotto (solo con layout Standard: Fresh/Card la ignorano).
   const fitShape = isLandscape ? "landscape" : "poster"
+  // Scala/offset/ancora/badge: STESSA catena canonica del render
+  // (`resolveLogoFitGeometry`). Prima il best-fit usava i valori di default
+  // (scale null, offset 0) e forzava `hasBadges: true`, quindi misurava una
+  // posizione diversa da quella in cui il logo atterrava davvero: selezioni
+  // diverse dalla resa, proprio il desync WYSIWYG che la preview deve evitare.
+  const fitGeometry = resolveLogoFitGeometry({
+    searchParams: ctx.hardenedParams,
+    mapping: ctx.mapping,
+    configOverride,
+    sd,
+    // Stessa `hasQuery` del render (`queryPoster || mapping || configToken`):
+    // senza, il master badge risolto qui divergerebbe dal render.
+    hasQuery: !!ctx.queryPoster || !!ctx.mapping || !!ctx.configToken,
+    showBadges: true,
+  })
+  // Layout non Standard (Fresh/Card) ignora l'ancora nel render: passarla qui
+  // farebbe misurare una zona che il render non usa.
   const fitLogoAnchor = resolvePosterLayout(ctx.hardenedParams, ctx.mapping, configOverride, sd, fitShape) === "standard"
-    ? resolveLogoAnchor({
-        query: ctx.hardenedParams.get("lanc"),
-        mapping: effectiveMappingForShape(ctx.mapping, fitShape)?.logoAnchor,
-        config: configOverride?.logoAnchor,
-        defaults: effectiveDefaultsForShape(sd, fitShape).logoAnchor ?? sd.logoAnchor,
-      })
+    ? fitGeometry.logoAnchor
     : "auto"
   let aggregatedRating: ReturnType<typeof fetchAggregatedRating> | null = null
   let ratingAbort: AbortController | null = null
@@ -327,10 +342,23 @@ export async function resolveAutoSources(
     // grande e la stessa RTT, quindi il retry è condizionato e paga l'extra
     // RTT solo nei casi in cui aggiunge davvero qualcosa.
     const sessionData = getTMDBSessionCache(mediaType, tmdbId, preferredLanguage)
+    // Rotazione dinamica portrait attiva con opt-in "lingua originale": la
+    // lingua del titolo deve entrare nel pool, quindi va chiesta a TMDB (e la
+    // session cache, indicizzata per lingua preferita, non deve servire un
+    // set che ne è privo).
+    const rotationNeedsOriginal =
+      dynamicRotationIncludeOriginal && !isLandscape && dynamicDayBucket !== null
     let details: Awaited<ReturnType<typeof getDetails>>
     let images: Awaited<ReturnType<typeof getImages>>
     let extIds: { imdb_id: string | null; tvdb_id?: number | null; wikidata_id?: string | null }
-    if (sessionData?.details && sessionData.images) {
+    const cachedOrigLang = normalizeRotationLanguage(sessionData?.details?.original_language)
+    const cacheNeedsOriginalMissing =
+      rotationNeedsOriginal
+      && cachedOrigLang !== null
+      && cachedOrigLang !== normalizeRotationLanguage(preferredLanguage)
+      && cachedOrigLang !== "en"
+      && !sessionData?.includesOriginalLang
+    if (sessionData?.details && sessionData.images && !cacheNeedsOriginalMissing) {
       details = sessionData.details
       images = sessionData.images
       extIds = sessionData.externalIds ?? { imdb_id: null, tvdb_id: null }
@@ -358,11 +386,14 @@ export async function resolveAutoSources(
       // Con clean ABILITATI la condizione storica resta invariata.
       const cleanDisabled = sd.disableCleanPosters === true
       const needsOrigLang = origLang && origLang !== preferredLanguage && origLang !== "en"
-        && (imgs.posters.length === 0 || imgs.logos.length === 0 || cleanDisabled)
+        && (imgs.posters.length === 0 || imgs.logos.length === 0 || cleanDisabled || rotationNeedsOriginal)
+      let includesOriginalLang = false
       images = needsOrigLang
-        ? await getImages(mediaType, tmdbId, `${baseLangs},${origLang}`, apiKey, renderAbort.signal, POSTER_TMDB_TIMEOUT_MS).catch(() => imgs)
+        ? await getImages(mediaType, tmdbId, `${baseLangs},${origLang}`, apiKey, renderAbort.signal, POSTER_TMDB_TIMEOUT_MS)
+          .then((withOrig) => { includesOriginalLang = true; return withOrig })
+          .catch(() => imgs)
         : imgs
-      setTMDBSessionCache(mediaType, tmdbId, preferredLanguage, { details: det, images, externalIds: extIds })
+      setTMDBSessionCache(mediaType, tmdbId, preferredLanguage, { details: det, images, externalIds: extIds, includesOriginalLang })
     }
     // Candidato sfondo per il ramo landscape: backdrop principale TMDB,
     // poi il primo backdrops di /images (già 16:9 nativi).
@@ -531,6 +562,9 @@ export async function resolveAutoSources(
             return (dynamicRotationIncludeNonClean && posterLang === preferredLangKey)
               || (dynamicRotationIncludeOriginal && posterLang === originalLangKey)
           })
+          // Ordine stabile: `rotationIndexFor` deve scegliere la stessa immagine
+          // anche se TMDB restituisce la stessa lista in ordine diverso.
+          .sort(byFilePath)
         : []
       if (dynamicDayBucket !== null && dynamicPortraitPool.length >= 2) {
         const picked = dynamicPortraitPool[rotationIndexFor(dynamicDayBucket, dynamicPortraitPool.length)]
@@ -591,8 +625,13 @@ export async function resolveAutoSources(
                 return Buffer.from(await readResponseBody(res))
               }, candidateSignal)
             },
+            // Scala/offset utente e badge master: gli stessi input del render
+            // (default solo quando l'utente non ha mai impostato un valore).
+            logoScale: fitGeometry.logoScale ?? undefined,
+            logoOffsetX: fitGeometry.logoOffsetX ?? undefined,
+            logoOffsetY: fitGeometry.logoOffsetY ?? undefined,
             logoAnchor: fitLogoAnchor,
-            hasBadges: true,
+            hasBadges: fitGeometry.badgesEnabled,
           })
           const fitMs = Date.now() - fitStart
           if (bestFit && bestFit.posterPath && bestFit.posterPath !== clean.file_path) {
@@ -725,7 +764,10 @@ export async function resolveAutoSources(
     // storico invariato.
     let dynamicLandscapeRotated = false
     if (isLandscape && !queryBackdrop && hasTitleLogo && dynamicDayBucket !== null) {
-      const dynamicBackdropPool = (images.backdrops ?? []).filter((b) => b.iso_639_1 === null)
+      const dynamicBackdropPool = (images.backdrops ?? [])
+        .filter((b) => b.iso_639_1 === null)
+        // Ordine stabile (vedi pool portrait): mai dipendere dall'ordine TMDB.
+        .sort(byFilePath)
       if (dynamicBackdropPool.length >= 2) {
         artwork.autoBackdropPath = dynamicBackdropPool[rotationIndexFor(dynamicDayBucket, dynamicBackdropPool.length)].file_path
         dynamicLandscapeRotated = true
@@ -784,8 +826,11 @@ export async function resolveAutoSources(
                   return Buffer.from(await readResponseBody(res))
                 }, candidateSignal)
               },
+              logoScale: fitGeometry.logoScale ?? undefined,
+              logoOffsetX: fitGeometry.logoOffsetX ?? undefined,
+              logoOffsetY: fitGeometry.logoOffsetY ?? undefined,
               logoAnchor: fitLogoAnchor,
-              hasBadges: true,
+              hasBadges: fitGeometry.badgesEnabled,
               shape: "landscape",
             })
             if (landFit?.posterPath) {

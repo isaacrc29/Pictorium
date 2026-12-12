@@ -92,7 +92,7 @@ const FRAME_KEYS_SET: ReadonlySet<string> = new Set<string>(FRAME_KEYS)
  * e Landscape (flat separati, scritti solo dall'apply landscape). Senza di
  * esse le cornici di quei layout restano globali e ogni preset le eredita.
  */
-const PRESET_EXTRA_PORTRAIT_FRAME_KEYS: readonly string[] = ["defaultSeparateFrame", ...DEFAULT_VARIANT_FRAME_KEYS]
+const PRESET_EXTRA_PORTRAIT_FRAME_KEYS: readonly string[] = ["defaultSeparateFrame", "defaultLogoFrame", "defaultRankFrame", "defaultExtraFrame", "defaultGenreFrame", ...DEFAULT_VARIANT_FRAME_KEYS]
 const PRESET_LANDSCAPE_FRAME_KEYS: readonly string[] = DEFAULT_LAND_FRAME_KEYS
 const presetFrameSlotSchema = badgeFrameFieldSchema.nullable().optional()
 const presetExtraFrameSchemas = Object.fromEntries(
@@ -148,7 +148,7 @@ export const visualPresetValuesSchema = z.object({
   // optional so legacy presets stay valid; missing fills the factory value at
   // personal apply (never the live previous look). Bounded enums only.
   defaultBadgeGenreShort: z.boolean().optional(),
-  defaultUppercaseTop: z.boolean().optional(), defaultUppercaseBottom: z.boolean().optional(),
+  defaultUppercaseTop: z.boolean().optional(), defaultSeparateNativeScale: z.boolean().optional(), defaultUppercaseBottom: z.boolean().optional(),
   defaultGenreTopWhenFree: z.boolean().optional(), defaultAutoWordmark: z.boolean().optional(),
   defaultSepColor: z.enum(SEPARATE_BOTTOM_COLORS).optional(),
   defaultBadgeOverflow: z.enum(BADGE_OVERFLOW_MODES).optional(),
@@ -543,6 +543,7 @@ export const PERSONAL_FLAT_TO_LANDSCAPE: Record<string, LandscapeMapKey> = {
  */
 const PERSONAL_GLOBAL_FACTORY = {
   defaultUppercaseTop: false,
+  defaultSeparateNativeScale: false,
   defaultUppercaseBottom: false,
   defaultGenreTopWhenFree: false,
   defaultAutoWordmark: true,

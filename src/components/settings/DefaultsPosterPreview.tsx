@@ -90,6 +90,7 @@ interface DefaultsPosterPreviewProps {
     defaultTintStrength: number
     defaultTopShade: number
     defaultTopShadeHeight: number
+    defaultLogoShadow: boolean
     defaultGradientHeight: number
     defaultTopBadgeScale: number
     defaultTopBadgeOffsetX: number
@@ -118,6 +119,14 @@ interface DefaultsPosterPreviewProps {
     defaultQualityFrame: string | null
     defaultNetworkFrame: string | null
     defaultSeparateFrame: string | null
+    defaultLogoFrame: string | null
+    defaultRankFrame: string | null
+    defaultExtraFrame: string | null
+    defaultGenreFrame: string | null
+    defaultLogoFrameLandscape: string | null
+    defaultRankFrameLandscape: string | null
+    defaultExtraFrameLandscape: string | null
+    defaultGenreFrameLandscape: string | null
     defaultNetworkFrameLandscape: string | null
     defaultQualityFrameLandscape: string | null
     defaultSeparateFrameLandscape: string | null
@@ -312,6 +321,7 @@ export function buildDefaultsPreviewUrlFromEditor(
       defaultBadgeFont: ed.defaultBadgeFont,
       defaultUppercaseBottom: ed.defaultUppercaseBottom,
       defaultUppercaseTop: ed.defaultUppercaseTop,
+      defaultSeparateNativeScale: ed.defaultSeparateNativeScale,
       defaultSepColor: ed.defaultSepColor,
       defaultQualityBadgeStyle: ed.defaultQualityBadgeStyle,
       defaultQualityGroupLayout: ed.defaultQualityGroupLayout,
@@ -323,6 +333,7 @@ export function buildDefaultsPreviewUrlFromEditor(
       defaultTintStrength: ed.defaultTintStrength,
       defaultTopShade: ed.defaultTopShade,
       defaultTopShadeHeight: ed.defaultTopShadeHeight,
+      defaultLogoShadow: ed.defaultLogoShadow,
       defaultGradientHeight: ed.defaultGradientHeight,
       defaultTopBadgeScale: ed.defaultTopBadgeScale,
       defaultTopBadgeOffsetX: ed.defaultTopBadgeOffsetX,
@@ -352,6 +363,14 @@ export function buildDefaultsPreviewUrlFromEditor(
       defaultQualityFrame: ed.defaultQualityFrame,
       defaultNetworkFrame: ed.defaultNetworkFrame,
       defaultSeparateFrame: ed.defaultSeparateFrame,
+      defaultLogoFrame: ed.defaultLogoFrame,
+      defaultRankFrame: ed.defaultRankFrame,
+      defaultExtraFrame: ed.defaultExtraFrame,
+      defaultGenreFrame: ed.defaultGenreFrame,
+      defaultLogoFrameLandscape: ed.defaultLogoFrameLandscape,
+      defaultRankFrameLandscape: ed.defaultRankFrameLandscape,
+      defaultExtraFrameLandscape: ed.defaultExtraFrameLandscape,
+      defaultGenreFrameLandscape: ed.defaultGenreFrameLandscape,
       // Cornici landscape: solo lo stato landscape alimenta nfr/qfr in anteprima landscape.
       defaultNetworkFrameLandscape: ed.defaultNetworkFrameLandscape,
       defaultQualityFrameLandscape: ed.defaultQualityFrameLandscape,
@@ -520,6 +539,8 @@ export function DefaultsPosterPreview({ compact, floating, suspended, previewSha
             // thumbnails keep `fill=` resolved by `/meta` only.
             sampleFiller: ed.defaultThumbnailFillerBadge,
             fillerStyle: ed.defaultThumbnailFillerStyle,
+            stackFrame: ed.defaultThumbnailStackFrame,
+            fillerFrame: ed.defaultThumbnailFillerFrame,
             fillerLang: lang,
             // Same badge mode /meta emits (`both`): the thumbnail compositor is
             // independent from the poster `globalBadges` master, so deriving it
@@ -580,6 +601,7 @@ export function DefaultsPosterPreview({ compact, floating, suspended, previewSha
     ed.defaultBadgeFont,
     ed.defaultUppercaseBottom,
     ed.defaultUppercaseTop,
+    ed.defaultSeparateNativeScale,
     ed.defaultSepColor,
     ed.defaultQualityBadgeStyle,
     ed.defaultQualityGroupLayout,
@@ -616,6 +638,8 @@ export function DefaultsPosterPreview({ compact, floating, suspended, previewSha
     ed.defaultQualityFrame,
     ed.defaultNetworkFrame,
     ed.defaultSeparateFrame,
+    ed.defaultLogoFrame, ed.defaultRankFrame, ed.defaultExtraFrame, ed.defaultGenreFrame,
+    ed.defaultLogoFrameLandscape, ed.defaultRankFrameLandscape, ed.defaultExtraFrameLandscape, ed.defaultGenreFrameLandscape,
     ed.defaultNetworkFrameLandscape,
     ed.defaultQualityFrameLandscape,
     ed.defaultSeparateFrameLandscape,
@@ -647,6 +671,9 @@ export function DefaultsPosterPreview({ compact, floating, suspended, previewSha
     resolvedThumbnailStill,
     ed.defaultThumbnailFillerBadge,
     ed.defaultThumbnailFillerStyle,
+    ed.defaultLogoShadow,
+    ed.defaultThumbnailStackFrame,
+    ed.defaultThumbnailFillerFrame,
     previewFamily,
     retryNonce,
     ed,

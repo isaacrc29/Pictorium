@@ -99,6 +99,8 @@ export interface StremioPosterParamsInput {
   /** Maiuscolo badge sotto (genere · voto · anno, nomi rating custom): emesso come `ucaseb=1` solo se true (URL esistenti invariati). */
   readonly uppercaseBottom?: boolean
   /** Maiuscolo badge sopra (extra, ranking/nastro, caption premi): emesso come `ucaset=1` solo se true (URL esistenti invariati). */
+  /** Rating separati a scala nativa: emesso come `sepnat=1` solo se true (URL esistenti invariati). */
+  readonly separateNativeScale?: boolean
   readonly uppercaseTop?: boolean
   /** Colore forzato barra/pill rating separati: emesso come `sepcolor=white|black` solo se forzato (URL esistenti invariati). */
   readonly sepColor?: "white" | "black"
@@ -127,6 +129,8 @@ export interface StremioPosterParamsInput {
    * Sotto compactTuning entra in `dv` (stessa catena, stesso render).
    */
   readonly topShadeHeight?: number
+  /** Ombra portata sotto al logo titolo: `lsh=1` solo se acceso. */
+  readonly logoShadow?: boolean
   readonly networkLogo?: boolean
   /**
    * Posizione del logo network ("auto" = specchio dinamico).
@@ -597,6 +601,7 @@ export function buildStremioPosterSearchParams(input: StremioPosterParamsInput):
   if (input.qualityGroupLayout === "row") params.set("qgl", "row")
   params.set("lang", input.lang || "it")
   if (!blurEnabled) params.set("be", "0")
+  if (input.logoShadow) params.set("lsh", "1")
   // compactTuning: solo stile ad alta cardinalità omesso (vedi sopra) — il
   // resto resta esplicito per fedeltà ai default e ai token.
   if (!input.compactTuning) {
@@ -633,6 +638,7 @@ export function buildStremioPosterSearchParams(input: StremioPosterParamsInput):
   // esistenti byte-identici; il server risolve OFF da solo).
   if (input.uppercaseBottom === true) params.set("ucaseb", "1")
   if (input.uppercaseTop === true) params.set("ucaset", "1")
+  if (input.separateNativeScale === true) params.set("sepnat", "1")
   if (input.sepColor === "white" || input.sepColor === "black") params.set("sepcolor", input.sepColor)
   // Quality style only when non-standard: existing URLs stay identical
   // and the cache is not invalidated (the server resolves standard alone).

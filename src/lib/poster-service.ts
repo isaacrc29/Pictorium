@@ -16,7 +16,7 @@ import { normalizeAutomaticAccentHex } from "./accent-color"
 import { renderAwardLogoBadge } from "./award-logos"
 import { awardShortName,type AwardBadgeKey } from "./badge-labels"
 import { renderGenreBadge,renderRankingBadge,renderExtraBadge,renderComingSoonRibbon,comingSoonRibbonLayout } from "./svg-badge"
-import { buildLogoScrim,logoContrast,logoInkLuminance,logoScrimStrength,posterLogoZoneLuminance } from "./logo-contrast"
+import { buildLogoScrim,buildLogoShadow,logoContrast,logoInkLuminance,logoScrimStrength,posterLogoZoneLuminance } from "./logo-contrast"
 import { renderFirstMatchingNetworkLogoBadge,renderFirstMatchingNetworkRawBadge,renderFirstMatchingNetworkLogoBadgeHybrid,renderFirstMatchingNetworkRawBadgeHybrid,type NetworkCandidate } from "./network-svgs"
 import { isNetworkFixedPosition } from "./network-follow"
 import { isLogoRelativePosition,type LogoRelativePosition,isActiveBottomAnchor,isActiveSeparateAnchor,anchorCol,bottomAnchoredBodyLeft,anchorRect,anchorRow,isAnchorPosition,type AnchorPosition } from "./badge-anchor"
@@ -27,10 +27,10 @@ import { isNextEpisodeBadgeKey,DEFAULT_SASH_ORDER } from "./badge-priority"
 import { DEMO_SAMPLE_NETWORK } from "./demo-samples"
 import { isPosterFreshScope,DEFAULT_POSTER_FRESH_SCOPE } from "./types"
 import { directorBadgeLabel } from "./awards"
-import { isRibbonRankingStyle,notchMaterialOf,isBottomSeparateRatingsStyle,columnNotchMaterialOf,isNotchSeparateRatingsStyle,isAgeBadgeStyle,isAwardBadgeMode,getSeparateRatingsStyleForShape,normalizeExtraBadgeStyleForRender,DEFAULT_AGE_BADGE_STYLE,DEFAULT_AWARD_BADGE_MODE,resolveSeparateBottomLight,type SeparateBottomVariant,type AgeBadgeStyle,type AwardBadgeMode } from "./badge-styles"
+import { isRibbonRankingStyle,notchMaterialOf,isBottomSeparateRatingsStyle,columnNotchMaterialOf,isNotchSeparateRatingsStyle,isAgeBadgeStyle,isAwardBadgeMode,getSeparateRatingsStyleForShape,normalizeExtraBadgeStyleForRender,DEFAULT_AGE_BADGE_STYLE,DEFAULT_AWARD_BADGE_MODE,resolveSeparateBottomLight,isRingColumnStyle,isRingBottomStyle,ringVoteVariantOf,type SeparateBottomVariant,type AgeBadgeStyle,type AwardBadgeMode } from "./badge-styles"
 import { normalizeBadgeFont } from "./badge-svg-shared"
 import { isRankKey } from "./i18n"
-import { type BadgeFrames, framedFlags, frameShapeApplies, renderedFrameLayout } from "./badge-frame"
+import { BADGE_FRAME_REGISTRY, type BadgeFrame, type BadgeFrames, containScale, framedFlags, frameShapeApplies, frameShapeSpec, frameToPx, renderedFrameLayout } from "./badge-frame"
 import { isEffectiveFreshLayout,isFreshRank,prepareFreshReconstructedBackground,type FreshOverlayGeometry } from "./fresh-layout"
 import { type CardOverlayGeometry } from "./card-layout"
 import { isEffectiveCardLayout } from "./card-layout-skins"
@@ -70,9 +70,9 @@ import { placeBottomRow } from "./poster-bottom-placement"
 import { placeSeparateRatings } from "./poster-separate-placement"
 import { placeQualityStack } from "./poster-quality-placement"
 import { placeNetworkLogo } from "./poster-network-placement"
-import { placeRankBadge } from "./poster-rank-placement"
+import { fitBadgeToFrame, placeRankBadge } from "./poster-rank-placement"
 import { placeGenreBadge } from "./poster-genre-placement"
-export { resolveBadgeColors, resizeLogoCached, backdropMetaCached, resizeBackdropCached } from "./poster-image-cache"
+export { resizeLogoCached, backdropMetaCached, resizeBackdropCached } from "./poster-image-cache"
 
 
 
@@ -131,6 +131,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
     hideLogo = false,
     seasonalTheme = null,
     logoScrimDisabled,
+    logoShadow,
     logoAlign,
     shape,
   } = input
@@ -463,7 +464,9 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   const isBottomStyle = isBottomSeparateRatingsStyle(effBottomStyle)
   // Colore forzato (solo barra/pill): sostituisce la polarità automatica del materiale.
   const effSepBottomLight = resolveSeparateBottomLight(effBottomStyle, input.sepColor, bottomLight)
-  const sepColumnVariant = effBottomStyle === "rings" ? "rings" as const : "pill" as const
+  const sepColumnVariant = isRingColumnStyle(effBottomStyle) ? "rings" as const : "pill" as const
+  // Variante B/C/D degli anelli (colonna o riga): null = anello storico.
+  const sepRingVoteVariant = ringVoteVariantOf(effBottomStyle)
   // Linguetta laterale (`column-notch-*`): la colonna diventa UNA linguetta.
   const sepSideNotch = columnNotchMaterialOf(effBottomStyle)
   const bottomVariant: SeparateBottomVariant | null = isBottomStyle ? effBottomStyle : null
@@ -477,8 +480,8 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // root). No per-zone crop: the bottom-40% voted skin/suit #86642d on
   // portraits with faces at the bottom (e.g. Silo) instead of the scene
   // emerald. An explicit `ac=` override always wins; safety net: genre/gray
-  // fallback. resolveBadgeColors stays exported and tested but is no longer
-  // on the render path.
+  // fallback. The legacy +150° `resolveBadgeColors` extractor is gone: this
+  // scene tint is the single source for badges and blur.
   // Style-gated extraction: the tint decodes only when a consumer needs it —
   // the bottom blur overlay, a standard genre badge with the `colored` style,
   // a top badge whose effective style paints the accent (colored/corner/
@@ -589,9 +592,9 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
         bottom: (input.separateRatings?.length ?? 0) > 0,
         top: notchStepLabel.length > 0,
       })
-    : effBottomStyle === "bottom-rings" && bottomItemCount > 0
+    : isRingBottomStyle(effBottomStyle) && bottomItemCount > 0
       // Row height + its bottom margin + a breathing gap, so the title logo sits clear of the rings.
-      ? bottomRingsRowHeight(badgePw, separateBadgeScale) + Math.round(20 * CH / 570) + 12
+      ? bottomRingsRowHeight(badgePw, separateBadgeScale, sepRingVoteVariant) + Math.round(20 * CH / 570) + 12
       : 0
   // `bottomMarginPct` = margine del fondo logo dal bordo canvas (il `topOffset`
   // portrait abbassa il logo di altri 10px, quindi entra nella riserva).
@@ -605,8 +608,15 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // Ancora d'angolo del logo: SOLO Standard (Fresh/Card hanno il proprio motore
   // di layout e la ignorano). "auto" = percorso storico byte-identico.
   const logoAnchorEff: LogoAnchor = !isFresh && !isCard && isActiveLogoAnchor(logoAnchor) ? logoAnchor : "auto"
+  // Cornice `lfr`: SOLO Standard. Il logo viene scalato per riempire la cornice
+  // (contain, tetto di upscale sulla sorgente) e centrato; vince su
+  // scala/offset/ancora/cap di formato. Qui cambia solo come nasce `logoResult`:
+  // tutti i badge continuano a leggere il bitmap davvero disegnato, mai la cornice.
+  const logoFrame: BadgeFrame | null = !isFresh && !isCard && frameShapeApplies("logo", shape) ? (input.frames?.logo ?? null) : null
+  const logoFramed = logoFrame !== null && !!logoFetch && !hideLogo
   // Logo ancorato sul bordo alto: network/qualità cedono il passo (sotto il logo).
-  const logoTopAnchored = isTopLogoAnchor(logoAnchorEff)
+  // Con la cornice vale come ancora: alto se il centro del riquadro sta nella metà alta.
+  const logoTopAnchored = isTopLogoAnchor(logoAnchorEff) || (logoFramed && logoFrame !== null && logoFrame.y + logoFrame.h / 2 < 500)
   // Riga centrale (ml/mc/mr): corpo centrato, niente calibrazione Y landscape
   // della fascia bassa (`LANDSCAPE_LOGO_SHIFT_Y` resta solo auto e riga b).
   const logoMidAnchored = isActiveLogoAnchor(logoAnchorEff) && anchorRow(logoAnchorEff) === "m"
@@ -638,6 +648,22 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
           const defScale = isFresh && logoScale == null
             ? FRESH_TITLE_LOGO_DEFAULT_SCALE
             : (logoDefaultScaleFromAspect(lw, lh) ?? 75)
+          if (logoFrame) {
+            const box = frameToPx(logoFrame, CW, CH)
+            const maxUp = frameShapeSpec("logo", shape)?.maxUpscale ?? BADGE_FRAME_REGISTRY.logo.shapes.poster.maxUpscale
+            const s = containScale(lw, lh, box.w, box.h, maxUp)
+            const fitted = await resizeLogoCached(logoFetch, Math.max(1, Math.round(lw * s)), Math.max(1, Math.round(lh * s)), logoSrc)
+            return {
+              input: fitted.input,
+              // Default (a assente): base ancorata al fondo della cornice, i loghi alti
+              // crescono verso l'alto e la linea di base resta uguale tra poster.
+              // `a`: 0 = a filo del bordo alto, 1 = centrato verticalmente.
+              top: Math.round(logoFrame.a === 0 ? box.top : logoFrame.a === 1 ? box.top + (box.h - fitted.h) / 2 : box.top + box.h - fitted.h),
+              left: Math.round(box.left + (box.w - fitted.w) / 2),
+              w: fitted.w,
+              h: fitted.h,
+            } as const
+          }
           const uScale = logoScale ?? defScale
           const uOx = logoOffsetX ?? 0
           const uOy = logoOffsetY ?? 0
@@ -693,9 +719,9 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   const vigBuf = await getVignette(CW, CH)
   // Fresh/Card: leggibilità via shade dedicata (composeFreshOverlay) / skin vetro, non vignetta.
   if (!isFresh && !isCard) composites.push({ input: vigBuf, top: 0, left: 0 })
-  // Cinematic Left: scrim d'angolo per la leggibilità del blocco a sinistra
-  // (si somma alla fascia blur bassa, che resta controllata dall'utente).
-  if (isLandscapeLeft && !isFresh && !isCard) {
+  // Cinematic Left: scrim d'angolo per la leggibilità del blocco a sinistra.
+  // Fa parte della fascia bassa: si spegne con `be=0` (blurEnabled false).
+  if (isLandscapeLeft && !isFresh && !isCard && blurEnabled) {
     composites.push({ input: await getLandscapeScrim(), top: 0, left: 0 })
   }
   // Velo pre-digitale: sopra poster/vignetta ma sotto logo e badge (restano
@@ -729,6 +755,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // Card: il bitmap riusato alimenta lo slot titolo dentro la card (blocco
   // 6c) — qui nessun composite storico.
   let logoScrimLayer: { top: number } | null = null
+  let logoShadowLayer: { layer: PosterComposite; png: Buffer; w: number; h: number; x0: number; y0: number } | null = null
   if (logoResult && !isFresh && !isCard) {
     // Rete di sicurezza per la leggibilità: quando il logo e la fascia di poster
     // sotto hanno quasi la stessa luminosità, il logo sparisce. La selezione a
@@ -757,6 +784,18 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
       }
     })().catch(() => null)
     if (scrim) { composites.push(scrim); logoScrimLayer = scrim }
+    // Ombra portata opt-in (`lsh=1`): sotto al logo, sopra la velatura. A flag
+    // spento nessun composite (output byte-identico). Si inserisce qui il
+    // segnaposto (ordine di composizione); il ritaglio alla tela (sharp rifiuta
+    // i composite che escono) avviene dopo il lift del logo, `finalizeLogoShadow`.
+    if (logoShadow) {
+      const sh = await buildLogoShadow(logoResult.input, logoResult.w, logoResult.h).catch(() => null)
+      if (sh) {
+        const layer: PosterComposite = { input: sh.png, top: 0, left: 0 }
+        composites.push(layer)
+        logoShadowLayer = { layer, png: sh.png, w: logoResult.w + sh.pad * 2, h: logoResult.h + sh.pad * 2, x0: logoResult.left - sh.pad, y0: logoResult.top - sh.pad + sh.dy }
+      }
+    }
     composites.push(logoResult)
   }
 
@@ -902,7 +941,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // -----------------------------------------------------------------------
   // Anime ranking: il badge anime mostra il numero grande con "anime" sotto.
   // Rilevato quando il topBadge è un rank derivato da animeRankResult.
-  const { netFrame, qualFrame, sepFrame, genreBadgeKey, genreLight, genreTypeIcon, rankBadgeKey, isRankDetached, isAnimeRank, qualityBadgeKey, effectiveQuality, effQualityBadgeStyle, effectiveFormats, effQualityTopLight, hasAgeBadge, ageText, effAgeBadgeStyle, itemTransformsForQuality, effQualityGroupLayout, notchEdge, notchEdgeAuto, comingSoonKey, effComingSoonLabel, effComingSoonSide, effTopBadgeScale, effQualityGroupScale, netRel, qualityRel, bottomRel, topRel, bottomAnchorEff, combinedGenreOX, genreAtTop, combinedGenreOY, bottomManual, topBadgeStyle, combinedTopOX, topAnchorActive, topBadgeAnchorEff, combinedTopOY, topFixedActive, topRightAnchored, qualityAnchorEff, groupNotch, qualityManual, effectiveItemTransforms, separateItemKey, itemTransformsForSeparate, isExtraTopBadge, isRankNetflixRibbonStyle } = resolveBadgePlacement({
+  const { netFrame, qualFrame, topFrame, genreFrame, sepFrame, genreBadgeKey, genreLight, genreTypeIcon, rankBadgeKey, isRankDetached, isAnimeRank, qualityBadgeKey, effectiveQuality, effQualityBadgeStyle, effectiveFormats, effQualityTopLight, hasAgeBadge, ageText, effAgeBadgeStyle, itemTransformsForQuality, effQualityGroupLayout, notchEdge, notchEdgeAuto, comingSoonKey, effComingSoonLabel, effComingSoonSide, effTopBadgeScale, effQualityGroupScale, netRel, qualityRel, bottomRel, topRel, bottomAnchorEff, combinedGenreOX, genreAtTop, combinedGenreOY, bottomManual, topBadgeStyle, combinedTopOX, topAnchorActive, topBadgeAnchorEff, combinedTopOY, topFixedActive, topRightAnchored, qualityAnchorEff, groupNotch, qualityManual, effectiveItemTransforms, separateItemKey, itemTransformsForSeparate, isExtraTopBadge, isRankNetflixRibbonStyle } = resolveBadgePlacement({
     topBadge, animeRankResult, rankingBadgeStyle, extraBadgeStyle, extraBadgeScale, topBadgeScale,
     extraBadgeOffsetX, topBadgeOffsetX, extraBadgeOffsetY, topBadgeOffsetY, badgeQuality, quality,
     videoFormats, ageLabel, badgesEnabled, qualityBadgeStyle, ageBadgeStyle, rawQualityGroupLayout,
@@ -923,7 +962,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // se libero" diventa "solo in alto" — slot alto occupato → il genere sparisce
   // invece di cadere in basso. Solo portrait Standard, come `genreAtTop`.
   const genreTopOnlyHidden = process.env.PICTORIUM_TANISH === "1"
-    && input.genreTopWhenFree === true && !genreAtTop && shape !== "landscape" && !isFresh && !isCard
+    && input.genreTopWhenFree === true && !genreAtTop && !genreFrame && shape !== "landscape" && !isFresh && !isCard
     && (!!topBadge || showComingSoon)
   const renderStandardGenre = async (): Promise<BadgeRender | null> =>
     genreBadgeKey && !genreTopOnlyHidden
@@ -989,6 +1028,9 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // scalate. La posizione del badge genere usa safeGenreBadgeResult.h.
   // `rt=1`: la freccia entra NEL bitmap del badge rank standard (dopo la cache
   // del badge): ogni stile/posizione la tratta come parte del corpo.
+  // Box cornice di rank/extra (rfr/xfr) e genere (gfr) in px canvas; null senza cornice.
+  const topFrameBox = topFrame ? frameToPx(topFrame, CW, CH) : null
+  const genreFrameBox = genreFrame ? frameToPx(genreFrame, CW, CH) : null
   const rankTrendOnBadge = !!rankTrend && !isFresh && !isCard && !!rankBadgeResult
     && topBadge?.type === "rank" && !isExtraTopBadge && topBadge.rank === finalRank && topBadge.rank !== animeRankResult
   const rankBadgeBase = rankBadgeResult && rankTrendOnBadge && rankTrend
@@ -997,6 +1039,8 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   let [rankBadgeForLayout, genreBadgeForLayout, qualityBadgeForLayout, networkLogoForLayout] = await Promise.all([
     rankBadgeBase
       ? (async () => {
+          // Cornice (rfr/xfr): UN solo resize del bitmap dopo il lookup cache.
+          if (topFrameBox) return fitBadgeToFrame(rankBadgeBase, topFrameBox, (frameShapeSpec(topBadge?.type === "extra" ? "extra" : "rank", shape)?.maxUpscale ?? 1.5))
           // Landscape: scala % + riduzione -20px in UN solo resize (prima due
           // resize sharp in serie sullo stesso bitmap). Stesse dimensioni
           // finali del vecchio codice, un solo passaggio di ricampionamento.
@@ -1019,9 +1063,11 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
             : rankBadgeBase
         })()
       : Promise.resolve(null),
-    genreBadgeResult && genreBadgeScale !== 100 && badgeStyle !== "bar"
-      ? scaleBitmapForLayout(genreBadgeResult, genreBadgeScale)
-      : Promise.resolve(genreBadgeResult),
+    genreBadgeResult && genreFrameBox
+      ? fitBadgeToFrame(genreBadgeResult, genreFrameBox, (frameShapeSpec("genre", shape)?.maxUpscale ?? 1.5))
+      : genreBadgeResult && genreBadgeScale !== 100 && badgeStyle !== "bar"
+        ? scaleBitmapForLayout(genreBadgeResult, genreBadgeScale)
+        : Promise.resolve(genreBadgeResult),
     qualityBadgeResult && effQualityGroupScale !== 100
       ? scaleBitmapForLayout(qualityBadgeResult, effQualityGroupScale)
       : Promise.resolve(qualityBadgeResult),
@@ -1048,15 +1094,17 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   const relMarginPx = Math.round(18 * CH / 570)
   const relAny = !!logoResult && (netRel !== null || qualityRel !== null || bottomRel !== null || topRel !== null)
   const relLogoInk = relAny && logoResult ? await inkBounds(logoResult.input) : null
-  const relBandBottomMargin = genreBadgeForLayout
-    ? Math.max(0, Math.round(targetCenter - badgeBody(genreBadgeForLayout).h / 2))
+  // Cornice genere: il genere non entra nella fascia relativa (né nel suo kBand).
+  const bandGenre = genreFrameBox ? null : genreBadgeForLayout
+  const relBandBottomMargin = bandGenre
+    ? Math.max(0, Math.round(targetCenter - badgeBody(bandGenre).h / 2))
     : relMarginPx
   // Badge che chiedono un lato del logo, in ordine d'impilamento (fascia,
   // qualità, network, rank/extra); misura sui bitmap pre-fit (la colonna
   // separati collegata alla qualità non è inclusa).
   const relEntries: RelEntry[] = []
   if (relAny) {
-    const gH = genreBadgeForLayout ? badgeBody(genreBadgeForLayout).h : 0
+    const gH = bandGenre ? badgeBody(bandGenre).h : 0
     const rH = customRowBitmap?.h ?? 0
     if (bottomRel) relEntries.push({ key: "band", side: bottomRel, h: gH + rH + (gH > 0 && rH > 0 ? relGapPx : 0), bm: relBandBottomMargin })
     if (qualityRel && qualityBadgeForLayout) relEntries.push({ key: "quality", side: qualityRel, h: badgeBody(qualityBadgeForLayout).h, bm: relMarginPx })
@@ -1067,7 +1115,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // il logo sale quanto serve (max LOGO_LIFT_MAX_FRAC del canvas) per tenerli più
   // grandi e omogenei. Solo ancora logo Auto e nessun badge richiesto sopra (non
   // gli si toglie spazio); ancora manuale = il logo non si muove mai.
-  if (relAny && logoResult && logoAnchorEff === "auto" && !relEntries.some((e) => e.side === "above" && e.h > 0)) {
+  if (relAny && logoResult && logoAnchorEff === "auto" && !logoFramed && !relEntries.some((e) => e.side === "above" && e.h > 0)) {
     const es = relEntries.filter((e) => e.side === "below" && e.h > 0)
     if (es.length > 0) {
       const total = es.reduce((n, e) => n + e.h, 0)
@@ -1080,7 +1128,26 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
       if (lift > 0) {
         (logoResult as { top: number }).top -= lift
         if (logoScrimLayer) logoScrimLayer.top = Math.max(0, logoScrimLayer.top - lift)
+        if (logoShadowLayer) logoShadowLayer.y0 -= lift
       }
+    }
+  }
+  // Ombra logo: ritaglio alla tela dopo il lift. Qualsiasi errore toglie solo l'ombra.
+  if (logoShadowLayer) {
+    const { layer, png, w, h, x0, y0 } = logoShadowLayer
+    const cx = Math.max(0, -x0), cy = Math.max(0, -y0)
+    const cw = Math.min(w, CW - Math.max(0, x0)) - cx
+    const ch = Math.min(h, CH - Math.max(0, y0)) - cy
+    try {
+      if (cw <= 0 || ch <= 0) throw new Error("shadow outside canvas")
+      layer.input = cx === 0 && cy === 0 && cw === w && ch === h
+        ? png
+        : await sharp(png).extract({ left: cx, top: cy, width: cw, height: ch }).png().toBuffer()
+      layer.top = Math.max(0, y0)
+      layer.left = Math.max(0, x0)
+    } catch {
+      const at = composites.indexOf(layer)
+      if (at >= 0) composites.splice(at, 1)
     }
   }
   const relLogoTop = logoResult ? logoResult.top + (relLogoInk?.y ?? 0) : 0
@@ -1112,7 +1179,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
     }
     const kBand = kOf("band"), kQuality = kOf("quality"), kNetwork = kOf("network"), kTop = kOf("top")
     if (kBand < 1) {
-      if (genreBadgeForLayout) genreBadgeForLayout = await scaleBitmapForLayout(genreBadgeForLayout, kBand * 100)
+      if (genreBadgeForLayout && !genreFrameBox) genreBadgeForLayout = await scaleBitmapForLayout(genreBadgeForLayout, kBand * 100)
       if (customRowBitmap) customRowBitmap = await scaleBitmapForLayout(customRowBitmap, kBand * 100)
     }
     if (kQuality < 1 && qualityBadgeForLayout) qualityBadgeForLayout = await scaleBitmapForLayout(qualityBadgeForLayout, kQuality * 100)
@@ -1120,8 +1187,9 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
     if (kTop < 1 && rankBadgeForLayout) rankBadgeForLayout = await scaleBitmapForLayout(rankBadgeForLayout, kTop * 100)
   }
   const [safeGenreBadgeResult, safeRankBadgeResult, safeQualityBadgeResult, safeComingSoonResult] = await Promise.all([
-    genreBadgeForLayout ? fitBadgeToCanvas(genreBadgeForLayout, CW, CH) : Promise.resolve(null),
-    rankBadgeForLayout ? fitBadgeToCanvas(rankBadgeForLayout, CW, CH) : Promise.resolve(null),
+    genreBadgeForLayout ? (genreFrameBox ? Promise.resolve(genreBadgeForLayout) : fitBadgeToCanvas(genreBadgeForLayout, CW, CH)) : Promise.resolve(null),
+    // Cornice attiva: il bitmap è già contain-fit nel box; nessun secondo resize.
+    rankBadgeForLayout ? (topFrameBox ? Promise.resolve(rankBadgeForLayout) : fitBadgeToCanvas(rankBadgeForLayout, CW, CH)) : Promise.resolve(null),
     qualityBadgeForLayout ? fitBadgeToCanvas(qualityBadgeForLayout, CW, CH) : Promise.resolve(null),
     comingSoonResult ? fitBadgeToCanvas(comingSoonResult, CW, CH) : Promise.resolve(null),
   ])
@@ -1154,7 +1222,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // spazio basta sempre e il percorso resta byte-identico).
   let genreBadgeRect: { top: number; left: number; w: number; h: number } | null = null
   // Fresh/Card: la colonna meta sostituisce il badge genere (nessun duplicato).
-  ;({ genreBadgeRect } = await placeGenreBadge(input, { CH, CW, badgeFont, badgePw, bottomAnchorEff, bottomManual, combinedGenreOX, combinedGenreOY, displaced, genreAtTop, genreBadgeLight, genreBadgeRect, genreBadgeResult, genreLabel, genreStdAccent, genreTypeIcon, glassLayers, input, isCard, isFresh, isLandscapeLeft, logoResult, pushFam, safeGenreBadgeResult, shape, year }))
+  ;({ genreBadgeRect } = await placeGenreBadge(input, { CH, CW, badgeFont, badgePw, bottomAnchorEff, bottomManual, combinedGenreOX, combinedGenreOY, displaced, genreAtTop, genreFrameBox, genreBadgeLight, genreBadgeRect, genreBadgeResult, genreLabel, genreStdAccent, genreTypeIcon, glassLayers, input, isCard, isFresh, isLandscapeLeft, logoResult, pushFam, safeGenreBadgeResult, shape, year }))
   if (genreBadgeRect) {
     badgeGeo.genre = { ...genreBadgeRect }
     // Full-width bar (portrait and landscape right-anchored): the X tuning is
@@ -1185,7 +1253,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
     // La riga sta sopra il badge genere, in basso: stessa polarità del fondo.
     const row = customRowBitmap
     if (row) {
-      const legacyTop = safeGenreBadgeResult && !genreAtTop
+      const legacyTop = safeGenreBadgeResult && !genreAtTop && !genreFrameBox
         ? (badgeStyle === "bar" || notchMaterialOf(badgeStyle) ? CH - safeGenreBadgeResult.h
           : CH - safeGenreBadgeResult.h - Math.max(0, Math.round(targetCenter - safeGenreBadgeResult.h / 2)) + combinedGenreOY)
         : CH - 20
@@ -1205,6 +1273,12 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // Composite del corpo rank/extra Standard (per il blocco "sopra/sotto il logo").
   let topRankLayer: PosterComposite | null = null
   ;({ finalRankBadge, finalRankLeft, finalRankTop } = placeRankBadge(input, { CH, CW, combinedTopOX, combinedTopOY, effComingSoonSide, finalRankBadge, finalRankLeft, finalRankTop, isRightRibbon, ribbonLayout, safeComingSoonResult, safeRankBadgeResult, showComingSoon, topAnchorActive, topBadge, topBadgeAnchorEff, topBadgeStyle, topFixedActive }))
+  // Cornice rfr/xfr: il corpo (già contain-fit) va centrato nel box, vince su ogni ancora.
+  if (topFrameBox && finalRankBadge) {
+    const topBody = badgeBody(finalRankBadge)
+    finalRankLeft = topFrameBox.left + Math.round((topFrameBox.w - topBody.w) / 2)
+    finalRankTop = topFrameBox.top + Math.round((topFrameBox.h - topBody.h) / 2)
+  }
   // Occupante centrale dello slot alto per lo shrink dei laterali
   // (network/qualità): il badge rank/extra, o il genere spostato in alto.
   const genreOnTop = genreAtTop && !!genreBadgeRect
@@ -1340,7 +1414,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // Solo stile colonna: in modalità bottom gli items vanno alla riga sotto.
   // Fresh/Card: i valori vivono come righe testo nella colonna meta / banda card (sotto).
   // Master OFF silences the band (same gate as the custom row above).
-  ;({ separateInkSource } = await placeSeparateRatings(input, { CH, CW, badgeFont, badgeGeo, badgeGeoItems, badgePw, customRowRendered, effComingSoonSide, effSepTopLight, effectiveItemTransforms, finalRankBadge, genreAtTop, genreBadgeRect, glassLayers, input, isBottomStyle, isCard, isFresh, isLandscape, itemTransformsForSeparate, notchEdge: sepNotchEdge, pushFam, qualityStackAnchor, ribbonLayout, scaledBody, sepColumnVariant, sepOX, sepOY, separateManualAnchor, separateFrame: sepFrame, sepSideNotch, separateBadgeScaleEff, separateInkSource, separateItemKey, showComingSoon, topBadge, topRightAnchored }))
+  ;({ separateInkSource } = await placeSeparateRatings(input, { CH, CW, badgeFont, badgeGeo, badgeGeoItems, badgePw, customRowRendered, effComingSoonSide, effSepTopLight, effectiveItemTransforms, finalRankBadge, genreAtTop, genreBadgeRect, glassLayers, input, isBottomStyle, isCard, isFresh, isLandscape, itemTransformsForSeparate, notchEdge: sepNotchEdge, pushFam, qualityStackAnchor, ribbonLayout, scaledBody, sepColumnVariant, sepRingVoteVariant, sepOX, sepOY, separateManualAnchor, separateFrame: sepFrame, sepSideNotch, separateBadgeScaleEff, separateInkSource, separateItemKey, showComingSoon, topBadge, topRightAnchored }))
   // rimpiazza colonna e badge genere
   // (già soppresso a monte via flag effettivi) sul bordo inferiore. La barra
   // in portrait è full-width a filo; in landscape la barra non esiste più
@@ -1356,7 +1430,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
   // incollata al bordo). Con 0 rating resta il solo gradino alto (genere/anno).
   const notchStepMaterial = bottomVariant ? notchMaterialOf(bottomVariant) : null
   const bottomPaints = bottomItemCount > 0 || (!!notchStepMaterial && notchStepLabel.length > 0)
-  await placeBottomRow(input, { CH, CW, accentColorGenre, badgeFont, badgeGeoItems, badgePw, bandRowTop, bottomAnchorEff, bottomManual, bottomPaints, bottomVariant, displaced, effSepBottomLight, effectiveItemTransforms, genreLabel, glassBlurOverrides, glassLayers, input, isCard, isFresh, isLandscape, itemTransformsForSeparate, logoResult, notchStepLabel, notchStepMaterial, notchStepRawGenre, notchStepRawYear, pushFam, sepOX, sepOY, separateBadgeScaleEff, separateItemKey, stepPaintsAccent, year })
+  await placeBottomRow(input, { CH, CW, accentColorGenre, badgeFont, badgeGeoItems, badgePw, bandRowTop, bottomAnchorEff, bottomManual, bottomPaints, bottomVariant, displaced, effSepBottomLight, effectiveItemTransforms, genreLabel, glassBlurOverrides, glassLayers, input, isCard, isFresh, isLandscape, itemTransformsForSeparate, logoResult, notchStepLabel, notchStepMaterial, notchStepRawGenre, notchStepRawYear, pushFam, sepOX, sepOY, separateBadgeScaleEff, separateItemKey, ringVoteVariant: sepRingVoteVariant, stepPaintsAccent, year })
 
 
   // -----------------------------------------------------------------------
@@ -1399,7 +1473,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
     badgeFont, genreBadgeScale, cardMainBadgeRendered, typeIconInlineAux, genreBadgeLight, isLandscape,
     separateBadgeScaleEff, effSepBottomLight, CH, qualityStackAnchor, rankingBadgeStyle, ribbonSide,
     finalRankBadge, showComingSoon, effComingSoonSide, ribbonLayout, topRightAnchored, extraBadgeStyle,
-    effSepTopLight, sepColumnVariant, sepOY, logoFetch, hideLogo, sepOX,
+    effSepTopLight, sepColumnVariant: sepRingVoteVariant ? "pill" : sepColumnVariant, sepOY, logoFetch, hideLogo, sepOX,
     displaced, composites, badgeGeo, networkLogoResult, rawLogoResult, accentOverride,
     networkLogoForLayout, posterBuf, blurOverlay, cardPng, logoScale, networkLogoScale,
     topBadgeScale, topBadgeOffsetX, topBadgeOffsetY, logoOffsetX, logoOffsetY, networkLogoOffsetX,
@@ -1425,6 +1499,9 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
     ...(composedNetFrame ? { network: composedNetFrame } : {}),
     ...(qualFrame ? { quality: qualFrame } : {}),
     ...(sepFrame ? { separate: sepFrame } : {}),
+    ...(logoFramed && logoFrame ? { logo: logoFrame } : {}),
+    ...(topFrameBox && topFrame && finalRankBadge ? (topBadge?.type === "extra" ? { extra: topFrame } : { rank: topFrame }) : {}),
+    ...(genreFrame && genreFrameBox && genreBadgeRect ? { genre: genreFrame } : {}),
   }
   ;({ finalRankLeft, finalRankTop, genreBadgeRect, ratingBox, separateInkSource, qualityInkSource, netGeo } = await reportBadgeGeometry({
     framed: framedFlags(placedFrames),
@@ -1436,7 +1513,7 @@ export async function generatePosterBuffer(input: GenerationInput): Promise<Buff
     combinedGenreOX, combinedGenreOY, qualityBadgeOffsetX, qualityBadgeOffsetY, networkLogoOffsetX, networkLogoOffsetY,
     combinedTopOX, combinedTopOY, topRankLayer, famLayers, qualityDetachedInk, netGeo,
     relLogoTop, relLogoBottom, CH, onNetworkGeometry, topFixedActive, topAnchorActive,
-    logoAnchorEff, networkManual, qualityManual, separateManual, bottomManual, displaced, input,
+    logoAnchorEff, logoFramed, topFramed: topFrameBox !== null && !!finalRankBadge, genreFramed: genreFrameBox !== null && !!genreBadgeRect, networkManual, qualityManual, separateManual, bottomManual, displaced, input,
     composites, onBadgeGeometry,
   }))
 

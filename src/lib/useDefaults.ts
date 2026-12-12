@@ -31,7 +31,7 @@ import { normalizeSashOrder, DEFAULT_SASH_ORDER, type SashBucket } from "./badge
 import { sanitizeDisabledContentTags } from "./content-tags"
 import { sanitizeDisabledNetworks } from "./network-keys"
 import { DEFAULT_WATCH_MAX, sanitizeWatchMax, sanitizeWatchRegion } from "./regions"
-import { DEFAULT_QUALITY_BADGE_STYLE, type QualityBadgeStyle } from "./badge-styles"
+import { DEFAULT_QUALITY_BADGE_STYLE, THUMBNAIL_BADGE_STYLES, type QualityBadgeStyle } from "./badge-styles"
 import { DEFAULT_QUALITY_GROUP_LAYOUT, isQualityGroupLayout, type QualityGroupLayout } from "./badge-styles"
 import { DEFAULT_AGE_BADGE_STYLE, DEFAULT_AWARD_BADGE_MODE, isAgeBadgeStyle, isAwardBadgeMode, type AgeBadgeStyle, type AwardBadgeMode } from "./badge-styles"
 import { DEFAULT_BADGE_FONT, isBadgeFont, type BadgeFont } from "./badge-styles"
@@ -99,6 +99,8 @@ export interface DefaultsState extends DefaultLandFrameState, DefaultVariantFram
    * (default 25 = look storico).
    */
   defaultTopShadeHeight: number
+  /** Ombra portata sotto al logo titolo (Impostazioni, default acceso). */
+  defaultLogoShadow: boolean
   defaultGradientHeight: number
   defaultTopBadgeScale: number
   defaultTopBadgeOffsetX: number
@@ -209,6 +211,7 @@ export interface DefaultsState extends DefaultLandFrameState, DefaultVariantFram
   defaultUppercaseBottom: boolean
   /** MAIUSCOLO badge sopra (extra, ranking/nastro, caption premi) (default OFF, globale). */
   defaultUppercaseTop: boolean
+  defaultSeparateNativeScale: boolean
   /** Colore forzato barra/pill rating separati (default auto, globale). */
   defaultSepColor: SeparateBottomColor
   /** Best-fit automatico per formato (sdoppiato da defaultLogoFitEnabled). */
@@ -225,6 +228,10 @@ export interface DefaultsState extends DefaultLandFrameState, DefaultVariantFram
   defaultNetworkFrame: string | null
   /** Cornice rating separati globale portrait (chiave flat `separateFrame`). */
   defaultSeparateFrame: string | null
+  defaultLogoFrame: string | null
+  defaultRankFrame: string | null
+  defaultExtraFrame: string | null
+  defaultGenreFrame: string | null
   defaultSeparateAnchor: SeparateAnchor
   defaultTopBadgeAnchor: TopBadgeAnchor
   defaultExtraBadgeAnchor: ExtraBadgeAnchor
@@ -263,6 +270,9 @@ export interface DefaultsState extends DefaultLandFrameState, DefaultVariantFram
   defaultThumbnailFillerBadge: boolean
   /** Layout of the filler banner (`fillStyle`; default `corner`). */
   defaultThumbnailFillerStyle: ThumbnailFillerStyle
+  /** Cornici miniatura (`x,y,w,h` permille); null = posizione storica (ancora/offset/scala). */
+  defaultThumbnailStackFrame: string | null
+  defaultThumbnailFillerFrame: string | null
   /** Regione classifiche (codice JW canonico, es. "IT"). */
   defaultRegion: string
   /** Formato data badge "in uscita" (default `locale` = segue la lingua). */
@@ -304,6 +314,10 @@ export interface DefaultsState extends DefaultLandFrameState, DefaultVariantFram
   qualityFrame: string | null
   networkFrame: string | null
   separateFrame: string | null
+  logoFrame: string | null
+  rankFrame: string | null
+  extraFrame: string | null
+  genreFrame: string | null
   separateAnchor: SeparateAnchor
   topBadgeAnchor: TopBadgeAnchor
   extraBadgeAnchor: ExtraBadgeAnchor
@@ -414,6 +428,7 @@ const DEFAULT_FLAT_DEFAULTS: Omit<DefaultsState, "landscape"> = {
   defaultTintStrength: 20,
   defaultTopShade: 50,
   defaultTopShadeHeight: 25,
+  defaultLogoShadow: true,
   defaultGradientHeight: 30,
   defaultTopBadgeScale: 100,
   defaultTopBadgeOffsetX: 0,
@@ -470,6 +485,7 @@ const DEFAULT_FLAT_DEFAULTS: Omit<DefaultsState, "landscape"> = {
   defaultAutoWordmark: true,
   defaultUppercaseBottom: false,
   defaultUppercaseTop: false,
+  defaultSeparateNativeScale: false,
   defaultSepColor: "auto",
   defaultPortraitFitEnabled: true,
   defaultLandscapeFitEnabled: true,
@@ -480,6 +496,10 @@ const DEFAULT_FLAT_DEFAULTS: Omit<DefaultsState, "landscape"> = {
   defaultQualityFrame: null,
   defaultNetworkFrame: null,
   defaultSeparateFrame: null,
+  defaultLogoFrame: null,
+  defaultRankFrame: null,
+  defaultExtraFrame: null,
+  defaultGenreFrame: null,
   ...(Object.fromEntries(BADGE_FRAME_FAMILIES.map((f) => [BADGE_FRAME_REGISTRY[f].defaultLandKey, null])) as Record<DefaultLandFrameKey, null>),
   ...(Object.fromEntries(DEFAULT_VARIANT_FRAME_KEYS.map((k) => [k, null])) as Record<DefaultVariantFrameKey, null>),
   defaultSeparateAnchor: "auto",
@@ -505,6 +525,8 @@ const DEFAULT_FLAT_DEFAULTS: Omit<DefaultsState, "landscape"> = {
   defaultThumbnailRotation: false,
   defaultThumbnailFillerBadge: false,
   defaultThumbnailFillerStyle: "corner",
+  defaultThumbnailStackFrame: null,
+  defaultThumbnailFillerFrame: null,
   defaultDateFormat: "locale",
   defaultImageQualityPortrait: DEFAULT_IMAGE_QUALITY,
   defaultImageQualityLandscape: DEFAULT_IMAGE_QUALITY,
@@ -533,6 +555,10 @@ const DEFAULT_FLAT_DEFAULTS: Omit<DefaultsState, "landscape"> = {
   qualityFrame: null,
   networkFrame: null,
   separateFrame: null,
+  logoFrame: null,
+  rankFrame: null,
+  extraFrame: null,
+  genreFrame: null,
   separateAnchor: "auto",
   topBadgeAnchor: "auto",
   extraBadgeAnchor: "auto",
@@ -671,6 +697,8 @@ interface StoredDefaults extends StoredLandFrameFields, StoredVariantFrameFields
   defaultTintStrength?: number
   defaultTopShade?: number
   defaultTopShadeHeight?: number
+  defaultLogoShadow?: boolean
+  logoShadow?: boolean
   defaultGradientHeight?: number
   defaultTopBadgeScale?: number
   defaultTopBadgeOffsetX?: number
@@ -774,8 +802,10 @@ interface StoredDefaults extends StoredLandFrameFields, StoredVariantFrameFields
   sepColor?: SeparateBottomColor
   /** Maiuscolo badge sopra (extra, ranking/nastro, caption premi) (default OFF): chiave local/server. */
   defaultUppercaseTop?: boolean
+  defaultSeparateNativeScale?: boolean
   /** Chiave flat server (ServerDefaults.uppercaseTop): assente = OFF. */
   uppercaseTop?: boolean
+  separateNativeScale?: boolean
   /** Chiave flat server (ServerDefaults.portraitBackdropFallback): assente = ON. */
   portraitBackdropFallback?: boolean
   /** Chiave flat server (ServerDefaults.autoWordmark): assente = ON. */
@@ -799,6 +829,10 @@ interface StoredDefaults extends StoredLandFrameFields, StoredVariantFrameFields
   qualityFrame?: string | null
   networkFrame?: string | null
   separateFrame?: string | null
+  logoFrame?: string | null
+  rankFrame?: string | null
+  extraFrame?: string | null
+  genreFrame?: string | null
   separateAnchor?: SeparateAnchor
   topBadgeAnchor?: TopBadgeAnchor
   extraBadgeAnchor?: ExtraBadgeAnchor
@@ -846,6 +880,10 @@ interface StoredDefaults extends StoredLandFrameFields, StoredVariantFrameFields
   /** Filler banner layout (`fillStyle`; default `corner`). */
   defaultThumbnailFillerStyle?: ThumbnailFillerStyle
   thumbnailFillerStyle?: ThumbnailFillerStyle
+  defaultThumbnailStackFrame?: string | null
+  thumbnailStackFrame?: string | null
+  defaultThumbnailFillerFrame?: string | null
+  thumbnailFillerFrame?: string | null
   defaultDateFormat?: DateFormat
   /** Chiave server/local piatta (saveDefaults/defaultsToPayload): fallback di lettura. */
   dateFormat?: DateFormat
@@ -1051,7 +1089,7 @@ function hydrateLandscapeBadgePresets(
   return { badgePresets: raw as RetiredBadgeFamilyBindings }
 }
 
-const THUMBNAIL_BADGE_STYLE_VALUES = ["pill", "bordo", "vetro", "branded", "naked", "score", "circle"] as const
+const THUMBNAIL_BADGE_STYLE_VALUES = THUMBNAIL_BADGE_STYLES
 const THUMBNAIL_FILLER_STYLE_VALUES = ["corner", "strip", "notch"] as const
 const THUMBNAIL_ANCHOR_VALUES = ["tl", "tr", "bl", "br"] as const
 const THUMBNAIL_VOTE_SOURCE_VALUES = ["imdb", "tmdb"] as const
@@ -1071,6 +1109,11 @@ function sanitizeStoredThumbnailAnchor(raw: unknown): ThumbnailBadgeAnchor {
     ? (raw as ThumbnailBadgeAnchor)
     : "tr"
 }
+function sanitizeStoredThumbnailFrame(raw: unknown): string | null {
+  const v = normalizeStoredFrame(raw)
+  return v && v !== "0" ? v : null
+}
+
 function sanitizeStoredThumbnailFillerStyle(raw: unknown): ThumbnailFillerStyle {
   return (THUMBNAIL_FILLER_STYLE_VALUES as readonly unknown[]).includes(raw)
     ? (raw as ThumbnailFillerStyle)
@@ -1146,6 +1189,7 @@ function buildFromStored(d: StoredDefaults | null): DefaultsState {
     defaultTintStrength: d.defaultTintStrength ?? d.tintStrength ?? 20,
     defaultTopShade: d.defaultTopShade ?? d.topShade ?? 50,
     defaultTopShadeHeight: d.defaultTopShadeHeight ?? d.topShadeHeight ?? 25,
+    defaultLogoShadow: (d.defaultLogoShadow ?? d.logoShadow) !== false,
     defaultGradientHeight: d.defaultGradientHeight ?? d.gradientHeight ?? 30,
     defaultTopBadgeScale: d.defaultTopBadgeScale ?? d.topBadgeScale ?? 100,
     defaultTopBadgeOffsetX: d.defaultTopBadgeOffsetX ?? d.topBadgeOffsetX ?? 0,
@@ -1226,6 +1270,7 @@ function buildFromStored(d: StoredDefaults | null): DefaultsState {
     defaultAutoWordmark: d.defaultAutoWordmark ?? d.autoWordmark ?? true,
     defaultUppercaseBottom: d.defaultUppercaseBottom ?? d.uppercaseBottom ?? false,
     defaultUppercaseTop: d.defaultUppercaseTop ?? d.uppercaseTop ?? false,
+    defaultSeparateNativeScale: d.defaultSeparateNativeScale ?? d.separateNativeScale ?? false,
     defaultSepColor: normalizeSeparateBottomColor(d.defaultSepColor ?? d.sepColor),
     // Migrazione: il vecchio flag unico alimenta entrambi i formati.
     defaultPortraitFitEnabled: d.defaultPortraitFitEnabled ?? d.defaultLogoFitEnabled ?? true,
@@ -1292,6 +1337,8 @@ function buildFromStored(d: StoredDefaults | null): DefaultsState {
       ? (d.defaultThumbnailFillerBadge ?? d.thumbnailFillerBadge) === true
       : false,
     // Banner layout: absent/invalid = `corner` (the historical chip).
+    defaultThumbnailStackFrame: sanitizeStoredThumbnailFrame(d.defaultThumbnailStackFrame ?? d.thumbnailStackFrame),
+    defaultThumbnailFillerFrame: sanitizeStoredThumbnailFrame(d.defaultThumbnailFillerFrame ?? d.thumbnailFillerFrame),
     defaultThumbnailFillerStyle: sanitizeStoredThumbnailFillerStyle(
       d.defaultThumbnailFillerStyle ?? d.thumbnailFillerStyle,
     ),
@@ -1543,6 +1590,7 @@ export function defaultsToPayload(d: DefaultsState): Record<string, unknown> {
     // Sempre emesse (PUT fa merge: omettere la chiave a OFF lascerebbe `true`).
     uppercaseBottom: d.defaultUppercaseBottom,
     uppercaseTop: d.defaultUppercaseTop,
+    separateNativeScale: d.defaultSeparateNativeScale,
     sepColor: d.defaultSepColor,
     defaultPortraitFitEnabled: d.defaultPortraitFitEnabled,
     defaultLandscapeFitEnabled: d.defaultLandscapeFitEnabled,
@@ -1594,6 +1642,10 @@ export function defaultsToPayload(d: DefaultsState): Record<string, unknown> {
     // Always explicit: a staged choice must round-trip even when it equals the
     // absent default (`corner`).
     thumbnailFillerStyle: d.defaultThumbnailFillerStyle,
+    // Sempre esplicito (PUT fa merge): tornare OFF deve cancellare un true salvato.
+    logoShadow: d.defaultLogoShadow,
+    thumbnailStackFrame: d.defaultThumbnailStackFrame ?? "0",
+    thumbnailFillerFrame: d.defaultThumbnailFillerFrame ?? "0",
     region: d.defaultRegion,
     dateFormat: d.defaultDateFormat,
     imageQualityPortrait: d.defaultImageQualityPortrait,

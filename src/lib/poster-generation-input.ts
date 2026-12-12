@@ -98,6 +98,7 @@ export interface GenerationInput {
   uppercaseBottom?: boolean
   /** MAIUSCOLO badge sopra (extra, ranking/nastro, caption premi) (assente/false = resa storica). */
   uppercaseTop?: boolean
+  separateNativeScale?: boolean
   /** Colore forzato barra/pill rating separati (assente/auto = polarità automatica). */
   sepColor?: "auto" | "white" | "black"
   /** Stile icone del badge qualità (standard = pill testuale). */
@@ -159,6 +160,8 @@ export interface GenerationInput {
   logoOffsetY: number | null
   /** Disattiva la velatura di sicurezza sotto al logo (default: attiva). */
   logoScrimDisabled?: boolean
+  /** Ombra portata sotto al logo titolo (il default utente è acceso; assente qui = spenta, output invariato). */
+  logoShadow?: boolean
 
   // Badge superiore (rank/extra in alto): scala % su tutti gli stili
   // (la barra scala nativa via font per restare full-width),

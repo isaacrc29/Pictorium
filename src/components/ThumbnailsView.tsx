@@ -301,8 +301,9 @@ export function ThumbnailsView() {
       source: sanitizeThumbnailVoteSource(ed.thumbnailVoteSource),
     })
     if (ed.thumbnailBlurEnabled === true) q.set("blur", "1")
+    if (ed.defaultThumbnailStackFrame) q.set("vfr", ed.defaultThumbnailStackFrame)
     return q.toString()
-  }, [ed.thumbnailBadgeStyle, ed.thumbnailBadgeAnchor, ed.thumbnailBadgeOffsetX, ed.thumbnailBadgeOffsetY, ed.thumbnailBadgeScale, ed.thumbnailVoteSource, ed.thumbnailBlurEnabled])
+  }, [ed.defaultThumbnailStackFrame, ed.thumbnailBadgeStyle, ed.thumbnailBadgeAnchor, ed.thumbnailBadgeOffsetX, ed.thumbnailBadgeOffsetY, ed.thumbnailBadgeScale, ed.thumbnailVoteSource, ed.thumbnailBlurEnabled])
   const { t } = useT()
   const [filter, setFilter] = useState("")
   const [selectMode, setSelectMode] = useState(false)
@@ -522,7 +523,7 @@ export function ThumbnailsView() {
         </div>
 
         {rows.length === 0 ? (
-          <p className="text-sm text-muted text-center py-16" data-testid="thumbnail-zone-empty">
+          <p className="text-sm text-muted text-center py-8 sm:py-16" data-testid="thumbnail-zone-empty">
             {t("ui.thumbnailsZoneEmpty")}
           </p>
         ) : visible.length === 0 ? (

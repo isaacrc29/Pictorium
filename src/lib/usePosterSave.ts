@@ -215,6 +215,12 @@ interface PosterSaveDeps {
   excludedPosters: string[]
   rotationBackdrops: string[]
   autoRotateBackdrop: boolean
+  /**
+   * Provenienza dell'override landscape: boolean = esplicito (persistito),
+   * null/undefined = eredita il default di spazio (campo omesso dal save).
+   * Come il portrait: `undefined` legacy mantiene il comportamento storico.
+   */
+  autoRotateBackdropOverride?: boolean | null
   defaultAutoRotateBackdrop: boolean
   excludedBackdrops: string[]
   backdrops: TMDBImage[]
@@ -263,6 +269,10 @@ interface PosterSaveDeps {
   qualityFrame: string | null
   networkFrame: string | null
   separateFrame: string | null
+  logoFrame: string | null
+  rankFrame: string | null
+  extraFrame: string | null
+  genreFrame: string | null
   /** `sepanc` (opzionale: i chiamanti senza colonna separati lo omettono = auto). */
   separateAnchor?: SeparateAnchor
   topBadgeAnchor: TopBadgeAnchor
@@ -370,13 +380,17 @@ export function usePosterSave(deps: PosterSaveDeps) {
     rotationPosters, rotationIncludeNonClean, rotationIncludeOriginal, titleOrigLang, autoRotateClean, autoRotateCleanOverride, defaultAutoRotateClean, excludedPosters, accentColor, autoAccentColor, logoDisabled, setLogoDisabled,
     portraitBaseBackdropPath, portraitBaseLogoPath,
     logoText, logoFont, setLogoText, setLogoFont,
-    rotationBackdrops, autoRotateBackdrop, defaultAutoRotateBackdrop, excludedBackdrops, backdrops,
+    rotationBackdrops, autoRotateBackdrop, autoRotateBackdropOverride, defaultAutoRotateBackdrop, excludedBackdrops, backdrops,
     setLogoScale, setLogoOffsetX, setLogoOffsetY,     networkLogo, networkLogoPosition, networkLogoFollowTitle, ribbonEnabled, lang, episodeGroupId, posterShape, posterLayout, posterFreshScope,
     logoAnchor,
     qualityAnchor,
     qualityFrame,
     networkFrame,
     separateFrame,
+    logoFrame,
+    rankFrame,
+    extraFrame,
+    genreFrame,
     separateAnchor,
     topBadgeAnchor,
     extraBadgeAnchor,
@@ -601,11 +615,10 @@ export function usePosterSave(deps: PosterSaveDeps) {
     const nextExcludedPosters = overrides.excludedPosters ?? excludedPosters
     const nextRotationPosters = overrides.rotationPosters ?? rotationPosters
     const excludedSet = new Set(nextExcludedPosters)
-    // Per-title rotation override semantics (null = inherit): `undefined` from
-    // legacy callers keeps the historical behavior byte-identical (seed only
-    // on a new mapping off the space default); `null` means the title follows
-    // the space default and the field is omitted on save so the global toggle
-    // keeps governing it (no migration of existing saves).
+    // Per-title rotation override: `null` = untouched, the field is omitted and
+    // the saved title does not rotate. The space default only seeds the pool
+    // here, so the per-title toggle has something to turn on. `undefined` comes
+    // from legacy callers (historical behavior).
     const legacyRotation = autoRotateCleanOverride === undefined
     const autoRotateExplicit = !legacyRotation
     const rotationEnabled = legacyRotation
@@ -1126,7 +1139,7 @@ export function usePosterSave(deps: PosterSaveDeps) {
       ? (nextRotationBackdrops.length > 0
         ? nextRotationBackdrops
         : defaultAutoRotateBackdrop && isNewMapping
-          ? backdrops.map((b) => b.file_path)
+          ? backdrops.filter((b) => b.iso_639_1 === null).map((b) => b.file_path)
           : [])
       : (prevMapping?.cleanBackdrops ?? [])
     const effectiveRotationBackdrops = baseRotationBackdrops.filter((path) => !excludedBackdropSet.has(path))
@@ -1295,8 +1308,12 @@ export function usePosterSave(deps: PosterSaveDeps) {
           networkLogoOffsetX: keepFlatKey("networkLogoOffsetX", networkLogoOffsetX),
           networkLogoOffsetY: keepFlatKey("networkLogoOffsetY", networkLogoOffsetY),
           cleanPosters: effectiveRotationPosters.length > 0 ? effectiveRotationPosters : undefined,
-          cleanPosterIndex: 0,
-          cleanPosterUpdatedAt: new Date().toISOString(),
+          // Il formato in editing riparte da zero; un save in landscape non
+          // deve azzerare indice/timer del verticale (l'altro formato).
+          cleanPosterIndex: isLandscapeMode ? (prevMapping?.cleanPosterIndex ?? 0) : 0,
+          cleanPosterUpdatedAt: isLandscapeMode
+            ? (prevMapping?.cleanPosterUpdatedAt ?? new Date().toISOString())
+            : new Date().toISOString(),
           // Explicit override persisted; inherit (null) omits the field so the
           // space default keeps driving the title after the save.
           autoRotateClean: effectiveRotationPosters.length > 1
@@ -1318,7 +1335,14 @@ export function usePosterSave(deps: PosterSaveDeps) {
           cleanBackdrops: effectiveRotationBackdrops.length > 0 ? effectiveRotationBackdrops : undefined,
           cleanBackdropIndex: isLandscapeMode ? 0 : (prevMapping?.cleanBackdropIndex ?? undefined),
           cleanBackdropUpdatedAt: isLandscapeMode ? new Date().toISOString() : (prevMapping?.cleanBackdropUpdatedAt ?? undefined),
-          autoRotateBackdrop: effectiveRotationBackdrops.length > 1 ? autoRotateBackdrop : undefined,
+          // Ereditato (null) = campo omesso, il default di spazio continua a
+          // governare. In portrait non si tocca il formato landscape: si
+          // preserva il valore salvato, mai il live (che può essere ereditato).
+          autoRotateBackdrop: isLandscapeMode
+            ? (effectiveRotationBackdrops.length > 1
+              ? (autoRotateBackdropOverride === undefined ? autoRotateBackdrop : (autoRotateBackdropOverride ?? undefined))
+              : undefined)
+            : (prevMapping?.autoRotateBackdrop ?? undefined),
           excludedBackdrops: nextExcludedBackdrops.length > 0 ? nextExcludedBackdrops : undefined,
           networkLogo: keepFlatKey("networkLogo", networkLogo !== undefined ? networkLogo : undefined),
           // Follow congelato per-titolo (flat in portrait, preservato in
@@ -1334,7 +1358,7 @@ export function usePosterSave(deps: PosterSaveDeps) {
           // Cornici: una bozza invariata non congela il globale nel mapping (vedi titleFrameToSave).
           ...(Object.fromEntries(BADGE_FRAME_FAMILIES.map((f) => {
             const key = BADGE_FRAME_REGISTRY[f].key
-            const draft = ({ network: networkFrame, quality: qualityFrame, separate: separateFrame } as const)[f]
+            const draft = ({ network: networkFrame, quality: qualityFrame, separate: separateFrame, logo: logoFrame, rank: rankFrame, extra: extraFrame, genre: genreFrame } as const)[f]
             return [key, isLandscapeMode ? keepFlatKey(key, draft) : titleFrameToSave(draft, prevMapping?.[key])]
           })) as Partial<Record<FrameKey, string | null | undefined>>),
           // Cornici landscape (chiavi flat `<family>FrameLandscape`): la bozza e' quella della
@@ -1345,7 +1369,7 @@ export function usePosterSave(deps: PosterSaveDeps) {
             const prev = prevMapping?.[key]
             if (!frameShapeApplies(f, "landscape")) return [key, prev]
             if (isLandscapeMode) {
-              const draft = ({ network: networkFrame, quality: qualityFrame, separate: separateFrame } as Record<BadgeFrameFamily, string | null>)[f] ?? null
+              const draft = ({ network: networkFrame, quality: qualityFrame, separate: separateFrame, logo: logoFrame, rank: rankFrame, extra: extraFrame, genre: genreFrame } as Record<BadgeFrameFamily, string | null>)[f] ?? null
               return [key, titleFrameToSave(draft, prev)]
             }
             const stashed = landscapeStash?.[BADGE_FRAME_REGISTRY[f].key]

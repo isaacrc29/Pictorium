@@ -3,7 +3,7 @@
 import { useEffect, useState, useId, type ReactNode } from "react"
 import { SeparateColorChips } from "@/components/ui/SeparateColorChips"
 import { SeparateRatingsStylePicker } from "@/components/ui/SeparateRatingsStylePicker"
-import { ArrowUpToLine, Award, ChevronDown, Flame, Layers, Menu, Palette, ShieldCheck, SlidersHorizontal, Sparkles, Star, Tag, Trophy, Tv, Type } from "lucide-react"
+import { ArrowUpToLine, Award, ChevronDown, Circle, Cloud, Flame, Layers, Menu, Palette, ShieldCheck, SlidersHorizontal, Sparkles, Star, Tag, Trophy, Tv, Type } from "lucide-react"
 import { useT } from "@/lib/contexts/TranslationContext"
 import { usePosterEditor } from "@/lib/contexts/PosterEditorContext"
 import { usePSelector } from "@/lib/context"
@@ -1708,6 +1708,13 @@ export function BadgeDefaultsSection({ active, shape, onPreviewFamilyChange, pre
                 </div>
               )}
               {badgeRating && <p className="text-[11px] text-zinc-400 leading-snug -mt-1">{t("ui.separateRatingsHint")}</p>}
+              {badgeRating && separateRatings && (
+                <div className="flex items-center justify-between" title={t("ui.separateNativeScaleHint")}>
+                  <span className="text-muted">{t("ui.separateNativeScale")}</span>
+                  <Toggle value={ed.defaultSeparateNativeScale} onChange={ed.setDefaultSeparateNativeScale} label={t("ui.separateNativeScale")} />
+                </div>
+              )}
+              {badgeRating && separateRatings && <p className="text-[11px] text-zinc-400 leading-snug -mt-1">{t("ui.separateNativeScaleHint")}</p>}
               {badgeRating && separateRatings && mode === undefined && separateStylePicker}
 
               {/* Rating sources stay global in both targets. Legacy path only:
@@ -2052,6 +2059,33 @@ export function BadgeDefaultsSection({ active, shape, onPreviewFamilyChange, pre
         </div>
       </div>
       </BadgeGroup>
+
+      {/* Sfocatura + ombra superiore: stessi default della sezione Trasforma
+          (stesso stato), qui solo come interruttori. topShade 0 = nessuna ombra. */}
+      <div hidden={hideFor("background") || modeHide("information")} className="bg-surface/50 border border-surface2/60 rounded-xl p-3.5 space-y-2 shadow-sm">
+        <div className="flex items-center justify-between">
+          <span className="text-zinc-300 font-medium flex items-center gap-1.5">
+            <Cloud className="w-3.5 h-3.5 text-cyan-400" />
+            {t("ui.blurSection")}
+          </span>
+          <Toggle
+            value={isLandscape ? (ed.landscape.blurEnabled ?? ed.defaultBlurEnabled) : ed.defaultBlurEnabled}
+            onChange={(v) => (isLandscape ? ed.setLandscape({ blurEnabled: v }) : ed.setDefaultBlurEnabled(v))}
+            label={t("ui.blurSection")}
+          />
+        </div>
+        <div className="flex items-center justify-between border-t border-white/10 pt-2">
+          <span className="text-zinc-300 font-medium flex items-center gap-1.5">
+            <Circle className="w-3.5 h-3.5 text-cyan-400" />
+            {t("ui.topShade")}
+          </span>
+          <Toggle
+            value={(isLandscape ? (ed.landscape.topShade ?? ed.defaultTopShade) : ed.defaultTopShade) > 0}
+            onChange={(v) => (isLandscape ? ed.setLandscape({ topShade: v ? 50 : 0 }) : ed.setDefaultTopShade(v ? 50 : 0))}
+            label={t("ui.topShade")}
+          />
+        </div>
+      </div>
 
       {/* Quality & formats: quality badge, style, formats */}
       <BadgeGroup id="quality" title={t("ui.badgeGroupQuality")} icon={Tv} defaultOpen={familyMode ? true : false} bare={modeBare} hidden={hideFor("quality")}>

@@ -63,6 +63,7 @@ interface BadgeParams {
   uppercaseBottom?: boolean
   /** Maiuscolo badge sopra (extra, ranking/nastro, caption premi) (default globale; assente/false = resa storica). */
   uppercaseTop?: boolean
+  separateNativeScale?: boolean
   /** Colore forzato barra/pill rating separati (default globale; assente/auto = automatico). */
   sepColor?: SeparateBottomColor | null
   /** Stile icone del badge qualità (default "standard"). */
@@ -115,6 +116,8 @@ interface BadgeParams {
    * storico). 0 = ombra disattivata qualunque sia `topShade`.
    */
   topShadeHeight?: number
+  /** Ombra portata sotto al logo titolo: `lsh=1` solo se acceso (URL storici invariati). */
+  logoShadow?: boolean
   /** Scala % + offset px del badge superiore (solo stili centrati per gli offset). */
   topBadgeScale: number
   topBadgeOffsetX: number
@@ -165,6 +168,11 @@ interface BadgeParams {
   networkFrame?: BadgeFrame | null
   /** Cornice `sfr` (rating separati, colonna Standard). `null` = esplicito "nessuna". */
   separateFrame?: BadgeFrame | null
+  /** Cornice `lfr` (logo del titolo, solo Standard). `null` = esplicito "nessuna". */
+  logoFrame?: BadgeFrame | null
+  rankFrame?: BadgeFrame | null
+  extraFrame?: BadgeFrame | null
+  genreFrame?: BadgeFrame | null
   logoAnchor?: LogoAnchor
   qualityAnchor?: QualityAnchor
   separateAnchor?: SeparateAnchor
@@ -432,6 +440,7 @@ export function buildUrlPattern(bp: BadgeParams & {
     tintStrength: bp.tintStrength,
     topShade: bp.topShade,
     topShadeHeight: bp.topShadeHeight,
+    logoShadow: bp.logoShadow === true ? true : undefined,
     networkLogo: bp.networkLogo,
     networkLogoPosition: bp.networkLogoPosition,
     logoAnchor: bp.logoAnchor,
@@ -625,6 +634,7 @@ export function buildPreviewUrl(ps: PosterState, bp: BadgeParams, configToken?: 
   params.push(`tint=${bp.tintStrength ?? 20}`)
   params.push(`ts=${bp.topShade ?? 50}`)
   params.push(`tsh=${bp.topShadeHeight ?? 25}`)
+  if (bp.logoShadow) params.push("lsh=1")
   params.push(`bs=${bp.badgeStyle}`)
   params.push(`rs=${bp.rankingBadgeStyle}`)
   // Standalone extra style: opt-in only (absent = legacy `rs` fallback,
@@ -641,6 +651,7 @@ export function buildPreviewUrl(ps: PosterState, bp: BadgeParams, configToken?: 
   // non salvato deve spegnere il default server già salvato ON (WYSIWYG).
   params.push(`ucaseb=${bp.uppercaseBottom ? "1" : "0"}`)
   params.push(`ucaset=${bp.uppercaseTop ? "1" : "0"}`)
+  params.push(`sepnat=${bp.separateNativeScale ? "1" : "0"}`)
   // Colore barra/pill SEMPRE esplicito in preview (auto/white/black): WYSIWYG con un default server diverso.
   params.push(`sepcolor=${bp.sepColor ?? "auto"}`)
   // Quality style ALWAYS explicit in preview (like bs/rs): without it, a
@@ -689,7 +700,7 @@ export function buildPreviewUrl(ps: PosterState, bp: BadgeParams, configToken?: 
   params.push(`qanc=${bp.qualityAnchor ?? "auto"}`)
   // Cornice: emessa esplicita quando il chiamante la imposta (`null` = "0"
   // nessuna cornice); assente = legacy byte-identico.
-  for (const [param, value] of frameParamEntries({ network: bp.networkFrame, quality: bp.qualityFrame, separate: bp.separateFrame })) params.push(`${param}=${value}`)
+  for (const [param, value] of frameParamEntries({ network: bp.networkFrame, quality: bp.qualityFrame, separate: bp.separateFrame, logo: bp.logoFrame, rank: bp.rankFrame, extra: bp.extraFrame, genre: bp.genreFrame })) params.push(`${param}=${value}`)
   params.push(`sepanc=${bp.separateAnchor ?? "auto"}`)
   params.push(`tanc=${bp.topBadgeAnchor ?? "auto"}`)
   params.push(`xanc=${bp.extraBadgeAnchor ?? "auto"}`)
@@ -884,6 +895,7 @@ export interface DefaultsPreviewParams {
   defaultUppercaseBottom?: boolean
   /** Maiuscolo badge sopra (extra, ranking/nastro, caption premi) (default OFF). */
   defaultUppercaseTop?: boolean
+  defaultSeparateNativeScale?: boolean
   /** Colore forzato barra/pill rating separati (default auto). */
   defaultSepColor?: SeparateBottomColor | null
   defaultQualityBadgeStyle?: QualityBadgeStyle | null
@@ -895,6 +907,7 @@ export interface DefaultsPreviewParams {
   defaultTintStrength?: number
   defaultTopShade?: number
   defaultTopShadeHeight?: number
+  defaultLogoShadow?: boolean
   defaultGradientHeight?: number
   defaultTopBadgeScale?: number
   defaultTopBadgeOffsetX?: number
@@ -929,10 +942,18 @@ export interface DefaultsPreviewParams {
   defaultQualityFrame?: string | null
   defaultNetworkFrame?: string | null
   defaultSeparateFrame?: string | null
+  defaultLogoFrame?: string | null
+  defaultRankFrame?: string | null
+  defaultExtraFrame?: string | null
+  defaultGenreFrame?: string | null
   /** Cornici globali landscape (chiavi separate). */
   defaultNetworkFrameLandscape?: string | null
   defaultQualityFrameLandscape?: string | null
   defaultSeparateFrameLandscape?: string | null
+  defaultLogoFrameLandscape?: string | null
+  defaultRankFrameLandscape?: string | null
+  defaultExtraFrameLandscape?: string | null
+  defaultGenreFrameLandscape?: string | null
   /** Cornici globali per layout (Fresh/Card, portrait): `nfrf`/`qfrf`/`nfrc`/`qfrc`. */
   defaultNetworkFrameFresh?: string | null
   defaultQualityFrameFresh?: string | null
@@ -1217,6 +1238,7 @@ export function buildDefaultsPreviewUrl(bp: DefaultsPreviewParams): string {
   params.push(`bfont=${pick(land.badgeFont ?? undefined, bp.defaultBadgeFont) ?? "inter"}`)
   params.push(`ucaseb=${bp.defaultUppercaseBottom ? "1" : "0"}`)
   params.push(`ucaset=${bp.defaultUppercaseTop ? "1" : "0"}`)
+  params.push(`sepnat=${bp.defaultSeparateNativeScale ? "1" : "0"}`)
   params.push(`sepcolor=${bp.defaultSepColor ?? "auto"}`)
   const effPreviewQbs = pick(land.qualityBadgeStyle ?? undefined, bp.defaultQualityBadgeStyle)
   params.push(`qbs=${normalizeQualityBadgeStyleForTransport(effPreviewQbs)}`)
@@ -1232,6 +1254,7 @@ export function buildDefaultsPreviewUrl(bp: DefaultsPreviewParams): string {
   params.push(`tint=${pick(land.tintStrength, bp.defaultTintStrength) ?? 20}`)
   params.push(`ts=${pick(land.topShade, bp.defaultTopShade) ?? 50}`)
   params.push(`tsh=${pick(land.topShadeHeight, bp.defaultTopShadeHeight) ?? 25}`)
+  if (bp.defaultLogoShadow) params.push("lsh=1")
   params.push(`tscale=${pick(land.topBadgeScale, bp.defaultTopBadgeScale) ?? 100}`)
   params.push(`tox=${pick(land.topBadgeOffsetX, bp.defaultTopBadgeOffsetX) ?? 0}`)
   params.push(`toy=${pick(land.topBadgeOffsetY, bp.defaultTopBadgeOffsetY) ?? 0}`)
@@ -1321,8 +1344,8 @@ export function buildDefaultsPreviewUrl(bp: DefaultsPreviewParams): string {
   {
     const shape = previewLandscape ? "landscape" : "poster"
     const defaults: Record<(typeof BADGE_FRAME_FAMILIES)[number], string | null | undefined> = previewLandscape
-      ? { network: bp.defaultNetworkFrameLandscape, quality: bp.defaultQualityFrameLandscape, separate: bp.defaultSeparateFrameLandscape }
-      : { network: bp.defaultNetworkFrame, quality: bp.defaultQualityFrame, separate: bp.defaultSeparateFrame }
+      ? { network: bp.defaultNetworkFrameLandscape, quality: bp.defaultQualityFrameLandscape, separate: bp.defaultSeparateFrameLandscape, logo: bp.defaultLogoFrameLandscape, rank: bp.defaultRankFrameLandscape, extra: bp.defaultExtraFrameLandscape, genre: bp.defaultGenreFrameLandscape }
+      : { network: bp.defaultNetworkFrame, quality: bp.defaultQualityFrame, separate: bp.defaultSeparateFrame, logo: bp.defaultLogoFrame, rank: bp.defaultRankFrame, extra: bp.defaultExtraFrame, genre: bp.defaultGenreFrame }
     const values: BadgeFrameParamValues = {}
     for (const f of BADGE_FRAME_FAMILIES) values[f] = resolvePreviewFrameParam(f, shape, undefined, defaults[f])
     for (const [param, value] of frameParamEntries(values)) params.push(`${param}=${value}`)

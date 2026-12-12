@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, type CSSProperties } from "react"
+import { useState, useEffect, useCallback, useRef, type CSSProperties } from "react"
 import dynamic from "next/dynamic"
 import { usePSelector } from "@/lib/context"
 import { useT } from "@/lib/contexts/TranslationContext"
@@ -51,8 +51,6 @@ export function AppShell() {
   const urlPatternNuvio = usePSelector((v) => v.urlPatternNuvio)
   const urlPatternNuvioImdb = usePSelector((v) => v.urlPatternNuvioImdb)
   const urlPatternNuvioAuto = usePSelector((v) => v.urlPatternNuvioAuto)
-  const linkMode = usePSelector((v) => v.linkMode)
-  const setLinkMode = usePSelector((v) => v.setLinkMode)
   const currentUserId = usePSelector((v) => v.currentUserId)
   const view = usePSelector((v) => v.view)
   const router = usePSelector((v) => v.router)
@@ -234,6 +232,10 @@ clearActiveReplay()
       () => setUuidShortcutVisible(false),
     )
   }, [])
+  // Timer del retry dello scroll: va annullato all'unmount (altrimenti scade
+  // dopo il teardown e, nei test, solleva "window is not defined").
+  const uuidScrollTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(uuidScrollTimer.current), [])
   const handleUuidShortcut = useCallback(() => {
     if (toolbarLocked) return
     const id = currentPathUuid()
@@ -245,6 +247,7 @@ clearActiveReplay()
     requestSettingsTab("spazio")
     setSettingsOpen(true)
     let tries = 0
+    clearTimeout(uuidScrollTimer.current)
     const tick = () => {
       window.dispatchEvent(new CustomEvent("pictorium:settings-space-tab"))
       const el = document.getElementById("pictorium-uuid-section")
@@ -255,9 +258,9 @@ clearActiveReplay()
         if (typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" })
         return
       }
-      if (++tries < 10) setTimeout(tick, 150)
+      if (++tries < 10) uuidScrollTimer.current = setTimeout(tick, 150)
     }
-    setTimeout(tick, 50)
+    uuidScrollTimer.current = setTimeout(tick, 50)
   }, [setSettingsOpen, toolbarLocked])
 
   return (
@@ -448,8 +451,8 @@ checklist={wizardChecklist}
         </div>
       </div>
 
-      <div className="md:hidden fixed top-3 left-3 z-50 rounded-xl border border-border bg-surface shadow-sm">
-        <ThemeToggle className="[&>div]:left-0 [&>div]:right-auto" />
+      <div className={`md:hidden fixed top-3 left-3 z-50 rounded-full border border-white/10 bg-black/35 backdrop-blur-md ${view === "edit" && selected ? "hidden" : ""}`}>
+        <ThemeToggle className="[&>div]:left-0 [&>div]:right-auto [&>button]:relative [&>button]:min-h-8 [&>button]:min-w-8 [&>button]:p-1.5 [&>button]:rounded-full [&>button]:after:absolute [&>button]:after:-inset-1.5 [&>button]:after:content-[''] [&>button_svg]:w-3.5 [&>button_svg]:h-3.5" />
       </div>
       <div className="relative z-10 max-w-[1680px] mx-auto px-3 sm:px-4 pt-3 sm:pt-5 md:pt-[68px] pb-24 md:pb-6">
         {/* Header globale (logo + tagline + toolbar mobile) */}
@@ -517,7 +520,7 @@ checklist={wizardChecklist}
         )}
 
         <ProxyModal isOpen={proxyOpen} onClose={() => setProxyOpen(false)} />
-        <InstallModal isOpen={installOpen} onClose={() => setInstallOpen(false)} posterUrlPattern={urlPattern} posterUrlPatternImdb={urlPatternImdb} posterUrlPatternAuto={urlPatternAuto} posterUrlPatternNuvio={urlPatternNuvio} posterUrlPatternNuvioImdb={urlPatternNuvioImdb} posterUrlPatternNuvioAuto={urlPatternNuvioAuto} linkMode={linkMode} onLinkModeChange={setLinkMode} hasUserSpace={!!currentUserId} />
+        <InstallModal isOpen={installOpen} onClose={() => setInstallOpen(false)} posterUrlPattern={urlPattern} posterUrlPatternImdb={urlPatternImdb} posterUrlPatternAuto={urlPatternAuto} posterUrlPatternNuvio={urlPatternNuvio} posterUrlPatternNuvioImdb={urlPatternNuvioImdb} posterUrlPatternNuvioAuto={urlPatternNuvioAuto} />
         <div key={view} className="animate-view-enter">
           {view === "search" ? <SearchView /> : view === "myposters" ? <MyPostersView /> : view === "thumbnails" ? <ThumbnailsView /> : view === "cataloghi" ? <CataloghiView /> : view === "community" ? <CommunityView /> : <EditView />}
         </div>
@@ -536,7 +539,8 @@ checklist={wizardChecklist}
           {/* Cataloghi */}
           <button
             type="button"
-            onClick={() => { if (toolbarLocked) return; router.replace("cataloghi") }}
+            onClick={() => { if (toolbarLocked) return; router.replace(view === "cataloghi" ? "edit" : "cataloghi") }}
+            aria-current={view === "cataloghi" ? "page" : undefined}
             disabled={toolbarLocked}
             aria-disabled={toolbarLocked || undefined}
             className={`flex flex-col items-center justify-center gap-1 py-1 px-1 rounded-xl transition duration-150 active:scale-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -584,7 +588,8 @@ checklist={wizardChecklist}
           {/* I Miei Poster */}
           <button
             type="button"
-            onClick={() => { if (toolbarLocked) return; router.replace("myposters") }}
+            onClick={() => { if (toolbarLocked) return; router.replace(view === "myposters" ? "edit" : "myposters") }}
+            aria-current={view === "myposters" ? "page" : undefined}
             disabled={toolbarLocked}
             aria-disabled={toolbarLocked || undefined}
             className={`flex flex-col items-center justify-center gap-1 py-1 px-1 rounded-xl transition duration-150 active:scale-90 cursor-pointer relative disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -597,7 +602,7 @@ checklist={wizardChecklist}
               <div className="relative">
                 <Images className="w-5 h-5" />
                 {mappings.length > 0 && (
-                  <span className="absolute -top-1 -right-2 px-1 min-w-3.5 h-3.5 bg-accent-orange text-[9px] font-bold text-white rounded-full flex items-center justify-center leading-none">
+                  <span className="absolute -top-1 -right-2 px-1 min-w-3.5 h-3.5 bg-accent-orange text-[10px] font-bold text-white rounded-full flex items-center justify-center leading-none">
                     {mappings.length}
                   </span>
                 )}
@@ -609,7 +614,8 @@ checklist={wizardChecklist}
           {/* Miniature episodi */}
           <button
             type="button"
-            onClick={() => { if (toolbarLocked) return; router.replace("thumbnails") }}
+            onClick={() => { if (toolbarLocked) return; router.replace(view === "thumbnails" ? "edit" : "thumbnails") }}
+            aria-current={view === "thumbnails" ? "page" : undefined}
             disabled={toolbarLocked}
             aria-disabled={toolbarLocked || undefined}
             className={`flex flex-col items-center justify-center gap-1 py-1 px-1 rounded-xl transition duration-150 active:scale-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -629,7 +635,8 @@ checklist={wizardChecklist}
           {multiUserOn && (
             <button
               type="button"
-              onClick={() => { if (toolbarLocked) return; router.replace("community") }}
+              onClick={() => { if (toolbarLocked) return; router.replace(view === "community" ? "edit" : "community") }}
+            aria-current={view === "community" ? "page" : undefined}
               disabled={toolbarLocked}
               aria-disabled={toolbarLocked || undefined}
               className={`flex flex-col items-center justify-center gap-1 py-1 px-1 rounded-xl transition duration-150 active:scale-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${

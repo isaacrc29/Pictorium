@@ -86,9 +86,35 @@ function ratingsNullSet(cacheKey: string): void {
   ratingsNullAt.set(cacheKey, Date.now())
 }
 
-/** Solo per i test: svuota la negative cache dei null. */
+/**
+ * Negative cache of GENUINE MDBList misses (404 / 200 without sources), per raw
+ * key (key hash included): the raw cache stores only successes, so without it a
+ * title MDBList does not know re-spent quota every 60s. Transient outcomes
+ * (429/5xx/401/403/timeout) never enter. Short enough (2h) to let a fresh
+ * release gain ratings; in-memory, bounded, oldest-first eviction.
+ */
+const MDB_GENUINE_MISS_TTL_MS = 2 * 60 * 60 * 1000
+const MDB_GENUINE_MISS_MAX = 2000
+const mdbGenuineMissAt = new Map<string, number>()
+
+function mdbGenuineMissActive(rawKey: string, now: number = Date.now()): boolean {
+  const at = mdbGenuineMissAt.get(rawKey)
+  if (at === undefined) return false
+  if (now - at < MDB_GENUINE_MISS_TTL_MS) return true
+  mdbGenuineMissAt.delete(rawKey)
+  return false
+}
+
+function mdbGenuineMissSet(rawKey: string): void {
+  mdbGenuineMissAt.delete(rawKey)
+  if (mdbGenuineMissAt.size >= MDB_GENUINE_MISS_MAX) mdbGenuineMissAt.delete(mdbGenuineMissAt.keys().next().value!)
+  mdbGenuineMissAt.set(rawKey, Date.now())
+}
+
+/** Solo per i test: svuota la negative cache dei null (e dei miss genuini MDBList). */
 export function __resetRatingsNullForTest(): void {
   ratingsNullAt.clear()
+  mdbGenuineMissAt.clear()
 }
 
 /**
@@ -286,12 +312,25 @@ export function calculateAverageRating(
 /** Cap display colonna rating separati: oltre, la colonna destra mangia il poster. */
 export const MAX_SEPARATE_RATINGS = 5
 
-/** Fonti mostrate in percentuale invece che in decimi (valore /10 → `88%`). */
+/** Fonti mostrate in percentuale invece che in decimi (valore /10 → `88%`). Storico. */
 const PERCENT_SOURCES: ReadonlySet<string> = new Set(["tomatoes", "popcorntime"])
+
+/** Con "scala nativa" attiva: altre fonti nativamente 0-100 mostrate in percentuale. */
+const NATIVE_PERCENT_SOURCES: ReadonlySet<string> = new Set(["trakt", "anilist", "kitsu"])
+
+/** Con "scala nativa" attiva: scala ≠ /10 mostrata com'è (100 = intero, altrimenti 1 decimale su /max). */
+const NATIVE_MAX: Readonly<Record<string, number>> = { letterboxd: 5, rogerebert: 4, metacritic: 100, mdblist: 100 }
 
 export interface SeparateRating {
   readonly id: string
   readonly value: number
+  /** Scala nativa del provider (interruttore `sepnat`); assente/false = decimale /10 storico. */
+  readonly native?: boolean
+}
+
+/** Firma cache degli item separati: `native` aggiunge un suffisso solo quando attivo (chiavi storiche invariate). */
+export function separateItemsKey(items: ReadonlyArray<{ id: string; value: number; native?: boolean }>): string {
+  return items.map((i) => `${i.id}${i.value}${i.native ? "n" : ""}`).join(",")
 }
 
 /**
@@ -304,6 +343,7 @@ export function pickSeparateRatings(
   ratings: AggregatedRatings | null,
   requestedSources?: string[],
   max: number = MAX_SEPARATE_RATINGS,
+  native = false,
 ): SeparateRating[] {
   if (!ratings || !ratings.sources) return []
   const wanted = requestedSources && requestedSources.length > 0
@@ -313,14 +353,22 @@ export function pickSeparateRatings(
   for (const src of wanted) {
     if (out.length >= max) break
     const v = ratings.sources[src]
-    if (typeof v === "number" && Number.isFinite(v) && v > 0) out.push({ id: src, value: v })
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) out.push(native ? { id: src, value: v, native: true } : { id: src, value: v })
   }
   return out
 }
 
-/** Formato display di una fonte separata: `7.3` decimale, `88%` per la famiglia percent. */
-export function formatSeparateValue(source: string, value: number): string {
-  if (PERCENT_SOURCES.has(source.toLowerCase())) return `${Math.round(value * 10)}%`
+/**
+ * Formato display di una fonte separata: `7.3` decimale, `88%` per la famiglia
+ * percent. Con `native` (default off) scale native del provider (`3.9`, `86`,
+ * `78%`); il valore resta /10 ovunque, cambia solo il testo.
+ */
+export function formatSeparateValue(source: string, value: number, native = false): string {
+  const id = source.toLowerCase()
+  if (PERCENT_SOURCES.has(id) || (native && NATIVE_PERCENT_SOURCES.has(id))) return `${Math.round(value * 10)}%`
+  const max = native ? NATIVE_MAX[id] : undefined
+  if (max === 100) return String(Math.round(value * 10))
+  if (max) return `${(Math.round(((value * max) / 10) * 10) / 10).toFixed(1)}`
   return (Math.round(value * 10) / 10).toFixed(1)
 }
 
@@ -990,6 +1038,7 @@ export function __resetMdbRawForTest(): void {
     } catch { /* noop */ }
   }
   mdbRawInflight.clear()
+  mdbGenuineMissAt.clear()
 }
 
 function transientMdbResult(): MdbListFetchResult {
@@ -1321,6 +1370,13 @@ async function fetchMdbListSources(
         resolveShared({ sources: { ...persisted.sources }, isGenuineMiss: false, rawTtlMs: MDB_RAW_TTL_MS, hydrated: true, whatsonFeatures: persisted.whatsonFeatures ?? null })
         return
       }
+      // Genuine-miss negative cache (2h): a title MDBList already answered
+      // "unknown" for is not re-asked on every 60s null window.
+      if (mdbGenuineMissActive(rawKey)) {
+        entry.settled = true
+        resolveShared({ sources: null, isGenuineMiss: true, rawTtlMs: MDB_RAW_TTL_MS })
+        return
+      }
       // Daily-quota parking sits BEHIND every cache layer above (L1, KV L2,
       // local disk): cache hits are still served for a parked key, only fresh
       // keyed upstream is skipped (zero quota spend until reset). Mock-server
@@ -1331,6 +1387,7 @@ async function fetchMdbListSources(
         return
       }
       const result = await fetchMdbListSourcesUpstream(upstreamUrl, key, controller.signal)
+      if (result.isGenuineMiss && !result.sources && !controller.signal.aborted) mdbGenuineMissSet(rawKey)
       // Mai avvelenare la cache grezza con un completamento tardivo dopo la
       // cancellazione: se l'owned è abortito o non resta alcun subscriber, il
       // risultato orfano si risolve solo sulla vecchia promise (nessun nuovo

@@ -206,6 +206,38 @@ function coverPosts() {
   return posted.filter((p) => String(p.url).includes("/api/mappings"))
 }
 
+describe("cover-only portrait keeps an untouched landscape rotation off", () => {
+  it("restores OFF as untouched (explicit=false), ignoring the space default", async () => {
+    const { saveCoverOnlyImpl } = await import("@/lib/pictorium-context/save-cover-only")
+    const setAutoRotateBackdropState = vi.fn()
+    const prev = mapping({ cleanBackdrops: ["/c.jpg", "/d.jpg"] })
+    await saveCoverOnlyImpl(
+      {
+        posterShape: "poster",
+        selectedBackdrop: null,
+        defaultAutoRotateBackdrop: true,
+        setAutoRotateBackdropState,
+        setAutoRotateCleanState: noop,
+        setExcludedBackdrops: noop,
+        setExcludedPosters: noop,
+        setRotationBackdrops: noop,
+        setRotationIncludeNonClean: noop,
+        setRotationIncludeOriginal: noop,
+        setRotationPosters: noop,
+        setSelectedBackdrop: noop,
+      } as never,
+      {
+        editorCtx: { resetPerTitleVisuals: noop, selectedLogo: null } as never,
+        mappingsMap: new Map([["movie:7", prev]]),
+        navigation: { selected: { media_type: "movie", id: 7 }, previewPoster: null, setPreviewPoster: noop } as never,
+        saveCoverOnlyPost: async () => true,
+        setAccentColor: noop as never,
+      },
+    )
+    expect(setAutoRotateBackdropState).toHaveBeenCalledWith(false, false)
+  })
+})
+
 describe("buildCoverOnlyPayload allowlist", () => {
   it("portrait su titolo nuovo: solo cover + logo identity + metadati titolo (niente styling)", () => {
     const body = buildCoverOnlyPayload({

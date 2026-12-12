@@ -199,6 +199,8 @@ export interface ServerDefaults extends FrameFields, LandFrameFields, VariantFra
   /** Marchi qualità abilitati di default (formati A/V + marchi del pack). */
   videoFormats?: QualityMarkId[] | null
   defaultVideoFormats?: QualityMarkId[] | null
+  /** Ombra portata sotto al logo titolo (assente = accesa, false = spenta). Condivisa portrait/landscape. */
+  logoShadow?: boolean
   blurEnabled?: boolean
   blurIntensity?: number
   blurFade?: number
@@ -309,6 +311,7 @@ export interface ServerDefaults extends FrameFields, LandFrameFields, VariantFra
    * Il logo testuale NON è coperto: è testo scelto dall'utente.
    */
   uppercaseTop?: boolean
+  separateNativeScale?: boolean
   defaultLogoFitEnabled?: boolean
   /** Fit logo per-shape (toggle UI Impostazioni): vince sul legacy qui sopra.
    *  Già accettati dallo schema PUT e persistiti — mancava solo il tipo. */
@@ -388,8 +391,8 @@ export interface ServerDefaults extends FrameFields, LandFrameFields, VariantFra
    * the historical pill/top-right/no-blur/IMDb look. Bounds are enforced at
    * every read (unknown values fail closed to the defaults).
    */
-  /** Vote-badge style (`bstyle`): pill | bordo | vetro | branded | naked | score | circle. `circle` is the round variant of `score` (same bucket colour + score, no logo); legacy `dot` is normalized to `circle`. Default `pill`. */
-  thumbnailBadgeStyle?: "pill" | "bordo" | "vetro" | "branded" | "naked" | "score" | "circle"
+  /** Vote-badge style (`bstyle`): pill | bordo | vetro | shadow | minimal | ink | colored | tinta | sfumato | split | editoriale | credits | branded | naked | score | circle (lista unica: `THUMBNAIL_BADGE_STYLES`). `circle` is the round variant of `score` (same bucket colour + score, no logo); legacy `dot` is normalized to `circle`. Default `pill`. */
+  thumbnailBadgeStyle?: import("./badge-styles").ThumbnailBadgeStyle
   /** Badge-stack corner (`anchor`): tl | tr | bl | br. Default `tr`. */
   thumbnailAnchor?: "tl" | "tr" | "bl" | "br"
   /** Horizontal px offset from the anchor (`ox`, -2000..2000). Default 0. */
@@ -401,7 +404,7 @@ export interface ServerDefaults extends FrameFields, LandFrameFields, VariantFra
   /** Spoiler blur (`blur`): default false (no blur, byte-identical still). */
   thumbnailBlur?: boolean
   /** ★ episode vote source (`source`): imdb | tmdb. Default `imdb`. */
-  thumbnailVoteSource?: "imdb" | "tmdb"
+  thumbnailVoteSource?: "imdb" | "tmdb" | "both"
   /**
    * Daily episode-thumbnail still rotation (`rotate`). Meta-only flat flag:
    * absent/false = fixed `?still` (byte-identical historical thumbnail), true =
@@ -424,6 +427,9 @@ export interface ServerDefaults extends FrameFields, LandFrameFields, VariantFra
    * Unknown values fail closed to `corner` at every read.
    */
   thumbnailFillerStyle?: "corner" | "strip" | "notch"
+  /** Cornici miniatura (`x,y,w,h` permille, "0" = nessuna): pila voto/custom e chip filler (corner). */
+  thumbnailStackFrame?: string | null
+  thumbnailFillerFrame?: string | null
   /** Regione classifiche JustWatch/FlixPatrol + lingua titoli (codice JW, es. "IT"). */
   region?: string
   /** Lingua UI scelta (codice UI, es. "vi"): lingua dei poster/meta nei cataloghi Stremio quando nessuna regione la implica. Sanitizzata in lettura. */
@@ -587,6 +593,8 @@ const CATALOG_ONLY_DEFAULTS = [
   "thumbnailRotation",
   "thumbnailFillerBadge",
   "thumbnailFillerStyle",
+  "thumbnailStackFrame",
+  "thumbnailFillerFrame",
   "seasonalHalloweenKeywords",
   "seasonalChristmasKeywords",
   "badgePresets",

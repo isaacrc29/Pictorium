@@ -524,6 +524,7 @@ export const posterQuerySchema = z.object({
   bfont: boundedQueryString(24),
   ucaseb: boundedQueryString(4),
   ucaset: boundedQueryString(4),
+  sepnat: boundedQueryString(4),
   sepcolor: boundedQueryString(8),
   // Text-as-logo: testo libero con bound stretto (oltre = 400, come
   // extra/label) e font allowlisted all'enum dei badge (enum finita:
@@ -542,6 +543,10 @@ export const posterQuerySchema = z.object({
   nfr: boundedQueryString(24),
   qfr: boundedQueryString(24),
   sfr: boundedQueryString(24),
+  lfr: boundedQueryString(24),
+  rfr: boundedQueryString(24),
+  xfr: boundedQueryString(24),
+  gfr: boundedQueryString(24),
   // Cornici per layout (Fresh `nfrf`/`qfrf`, Card `nfrc`/`qfrc`), solo portrait.
   nfrf: boundedQueryString(24),
   qfrf: boundedQueryString(24),

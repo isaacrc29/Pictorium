@@ -12,6 +12,7 @@ import { getEffectiveRotationState, tryRotatePoster, getEffectiveBackdropRotatio
 import { canonicalPosterLang, canonicalPosterQuality } from "@/lib/poster-params-hardening"
 import { resolvePosterShape } from "@/lib/poster-config"
 import { createLogger } from "@/lib/logger"
+import { isCustomPosterUrl } from "@/lib/utils"
 import type { PosterAdmission } from "./admission"
 
 // Same logger name as the route: log lines keep their tag.
@@ -89,24 +90,22 @@ export async function loadPosterRequestContext(
   const earlyEffSd = effectiveDefaultsForShape(sd, earlyLandscape ? "landscape" : "poster")
 
   // Auto-rotate 24h: sfondi landscape o poster verticali a seconda del formato.
+  // Una base custom valida per il formato richiesto è già la scelta esplicita:
+  // niente rotazione (il pool salvato resta, l'altro formato continua a ruotare).
   let isRotating = false
-  if (mapping) {
+  const hasCustomBase = earlyLandscape
+    ? isCustomPosterUrl(mapping?.customBackdropUrl)
+    : isCustomPosterUrl(mapping?.customPosterUrl)
+  if (mapping && !hasCustomBase) {
     try {
       if (earlyLandscape) {
+        // Saved titles rotate only with an explicit per-title ON.
         const backdropState = getEffectiveBackdropRotationState(mapping)
         isRotating = backdropState.isRotating
         const rotated = await tryRotateBackdrop(mapping, backdropState, scopedUser)
         if (rotated) mapping = rotated
       } else {
-        // Per-title flag wins; null/absent inherits the space default
-        // (config token > server defaults > OFF), mirroring the editor's
-        // `mapping.autoRotateClean ?? defaultAutoRotateClean` resolution.
-        // Saved explicit true/false keeps the historical behavior.
-        const posterState = getEffectiveRotationState(
-          mapping,
-          rotationSelectedLang,
-          configOverride?.autoRotateClean ?? sd.autoRotateClean ?? false,
-        )
+        const posterState = getEffectiveRotationState(mapping, rotationSelectedLang)
         isRotating = posterState.isRotating
         const rotated = await tryRotatePoster(mapping, posterState, scopedUser, rotationSelectedLang)
         if (rotated) mapping = rotated

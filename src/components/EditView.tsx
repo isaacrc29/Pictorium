@@ -75,6 +75,7 @@ export default function EditView() {
   const saveConfig = usePSelector((v) => v.saveConfig)
   const saveCoverOnly = usePSelector((v) => v.saveCoverOnly)
   const selected = usePSelector((v) => v.selected)
+  const metaInfo = usePSelector((v) => v.metaInfo)
   const selectedLogo = usePSelector((v) => v.selectedLogo)
   const selectLogo = usePSelector((v) => v.selectLogo)
   const selectPoster = usePSelector((v) => v.selectPoster)
@@ -340,6 +341,10 @@ export default function EditView() {
       networkFrame: ed.networkFrame,
       qualityFrame: ed.qualityFrame,
       separateFrame: ed.separateFrame,
+      logoFrame: ed.logoFrame,
+      rankFrame: ed.rankFrame,
+      extraFrame: ed.extraFrame,
+      genreFrame: ed.genreFrame,
       separateAnchor: ed.separateAnchor,
       topBadgeAnchor: ed.topBadgeAnchor,
       extraBadgeAnchor: ed.extraBadgeAnchor,
@@ -389,7 +394,7 @@ export default function EditView() {
       },
     ed.defaultPosterShape,
     mappingVisualDefaults,
-  ), [previewPosterFilePath, ed.networkFrame, ed.qualityFrame, ed.separateFrame, previewCustomPosterUrl, selectedBackdropFilePath, selectedCustomBackdropUrl, selectedLogo?.file_path, selectedMapping, isLandscapeTuning, ed.posterShape, ed.logoDisabled, ed.landscapeBlur, ed.gradientHeight, ed.blurEnabled, ed.blurIntensity, ed.blurFade, ed.blurDarkness, ed.tintStrength, ed.topShade, ed.topShadeHeight, ed.logoScale, ed.logoOffsetX, ed.logoOffsetY, ed.topBadgeScale, ed.topBadgeOffsetX, ed.topBadgeOffsetY, ed.extraBadgeScale, ed.extraBadgeOffsetX, ed.extraBadgeOffsetY, ed.genreBadgeScale, ed.genreBadgeOffsetX, ed.genreBadgeOffsetY, ed.qualityBadgeScale, ed.qualityBadgeOffsetX, ed.qualityBadgeOffsetY, ed.separateBadgeScale, ed.separateBadgeOffsetX, ed.separateBadgeOffsetY, ed.badgeItemTransforms, ed.networkLogoScale, ed.networkLogoOffsetX, ed.networkLogoOffsetY, ed.backdropScale, ed.backdropOffsetX, ed.backdropOffsetY, ed.globalBadges, ed.rankingBadges, ed.badgeGenre, ed.badgeYear, ed.badgeRating, ed.badgeQuality, ed.customRatings, ed.separateRatings, ed.separateRatingsStyle, ed.posterLayout, ed.posterFreshScope, ed.networkLogo, ed.ribbonEnabled, ed.networkLogoPosition, ed.logoAnchor, ed.qualityAnchor, ed.separateAnchor, ed.topBadgeAnchor, ed.extraBadgeAnchor, ed.bottomAnchor, ed.networkLogoFollowTitle, ed.qualityBadgeStyle, ed.qualityGroupLayout, ed.badgeStyle, ed.rankingBadgeStyle, ed.extraBadgeStyle, ed.badgeFont, ed.awardBadgeStyle, ed.customBadge, ed.ageBadge, ed.ageCountry, ed.ageBadgeStyle, ed.videoFormats, ed.ratingSources, ed.seasonalTheme, accentColor, autoAccentColor, ed.logoText, ed.logoFont, portraitBaseBackdropPath, mappingVisualDefaults, ed.landscape, ed.defaultGradientHeight, ed.defaultBlurEnabled, ed.defaultBlurIntensity, ed.defaultBlurFade, ed.defaultBlurDarkness, ed.defaultTintStrength, ed.defaultTopShade, ed.defaultTopShadeHeight, ed.defaultPosterShape])
+  ), [previewPosterFilePath, ed.networkFrame, ed.qualityFrame, ed.separateFrame, ed.logoFrame, ed.rankFrame, ed.extraFrame, ed.genreFrame, previewCustomPosterUrl, selectedBackdropFilePath, selectedCustomBackdropUrl, selectedLogo?.file_path, selectedMapping, isLandscapeTuning, ed.posterShape, ed.logoDisabled, ed.landscapeBlur, ed.gradientHeight, ed.blurEnabled, ed.blurIntensity, ed.blurFade, ed.blurDarkness, ed.tintStrength, ed.topShade, ed.topShadeHeight, ed.logoScale, ed.logoOffsetX, ed.logoOffsetY, ed.topBadgeScale, ed.topBadgeOffsetX, ed.topBadgeOffsetY, ed.extraBadgeScale, ed.extraBadgeOffsetX, ed.extraBadgeOffsetY, ed.genreBadgeScale, ed.genreBadgeOffsetX, ed.genreBadgeOffsetY, ed.qualityBadgeScale, ed.qualityBadgeOffsetX, ed.qualityBadgeOffsetY, ed.separateBadgeScale, ed.separateBadgeOffsetX, ed.separateBadgeOffsetY, ed.badgeItemTransforms, ed.networkLogoScale, ed.networkLogoOffsetX, ed.networkLogoOffsetY, ed.backdropScale, ed.backdropOffsetX, ed.backdropOffsetY, ed.globalBadges, ed.rankingBadges, ed.badgeGenre, ed.badgeYear, ed.badgeRating, ed.badgeQuality, ed.customRatings, ed.separateRatings, ed.separateRatingsStyle, ed.posterLayout, ed.posterFreshScope, ed.networkLogo, ed.ribbonEnabled, ed.networkLogoPosition, ed.logoAnchor, ed.qualityAnchor, ed.separateAnchor, ed.topBadgeAnchor, ed.extraBadgeAnchor, ed.bottomAnchor, ed.networkLogoFollowTitle, ed.qualityBadgeStyle, ed.qualityGroupLayout, ed.badgeStyle, ed.rankingBadgeStyle, ed.extraBadgeStyle, ed.badgeFont, ed.awardBadgeStyle, ed.customBadge, ed.ageBadge, ed.ageCountry, ed.ageBadgeStyle, ed.videoFormats, ed.ratingSources, ed.seasonalTheme, accentColor, autoAccentColor, ed.logoText, ed.logoFont, portraitBaseBackdropPath, mappingVisualDefaults, ed.landscape, ed.defaultGradientHeight, ed.defaultBlurEnabled, ed.defaultBlurIntensity, ed.defaultBlurFade, ed.defaultBlurDarkness, ed.defaultTintStrength, ed.defaultTopShade, ed.defaultTopShadeHeight, ed.defaultPosterShape])
   const mappingDirty = mappingDirtyBase
 
   const [saveState, setSaveState] = useState<"idle" | "saving" | "error">("idle")
@@ -854,6 +859,10 @@ export default function EditView() {
       networkFrame: ed.networkFrame,
       qualityFrame: ed.qualityFrame,
       separateFrame: ed.separateFrame,
+      logoFrame: ed.logoFrame,
+      rankFrame: ed.rankFrame,
+      extraFrame: ed.extraFrame,
+      genreFrame: ed.genreFrame,
       separateAnchor: ed.separateAnchor,
       topBadgeAnchor: ed.topBadgeAnchor,
       extraBadgeAnchor: ed.extraBadgeAnchor,
@@ -1088,6 +1097,7 @@ export default function EditView() {
         badgeFont: ed.defaultBadgeFont,
         defaultUppercaseBottom: ed.defaultUppercaseBottom,
         defaultUppercaseTop: ed.defaultUppercaseTop,
+        defaultSeparateNativeScale: ed.defaultSeparateNativeScale,
         defaultSepColor: ed.defaultSepColor,
         qualityBadgeStyle: ed.defaultQualityBadgeStyle,
         qualityGroupLayout: ed.defaultQualityGroupLayout,
@@ -1864,7 +1874,7 @@ export default function EditView() {
                     <h3 className="text-[10px] font-semibold text-muted uppercase tracking-wider mb-1.5">{t("ui.details")}</h3>
                     <p className="text-sm font-bold tracking-tight text-zinc-50 truncate">{titleOf(selected)}</p>
                     <div ref={animeIdsRowRef} className="text-[11px] font-mono text-zinc-400 mt-1">
-                      {yearOf(selected)} · {selected.media_type === "movie" ? t("ui.movie") : t("ui.tvSeries")} · TMDB <a href={`https://www.themoviedb.org/${selected.media_type}/${selected.id}`} target="_blank" rel="noopener noreferrer" className="text-zinc-300 hover:text-white underline underline-offset-2">{selected.id}</a>{selected.imdb_id ? <> · IMDB <a href={`https://www.imdb.com/title/${selected.imdb_id}`} target="_blank" rel="noopener noreferrer" className="text-zinc-300 hover:text-white underline underline-offset-2">{selected.imdb_id}</a></> : ""}{tvdbId ? <> · TVDB <a href={`https://thetvdb.com/?tab=series&id=${tvdbId}`} target="_blank" rel="noopener noreferrer" className="text-zinc-300 hover:text-white underline underline-offset-2">{tvdbId}</a></> : ""}
+                      {yearOf(selected)} · {selected.media_type === "movie" ? t("ui.movie") : t("ui.tvSeries")} · TMDB <a href={`https://www.themoviedb.org/${selected.media_type}/${selected.id}`} target="_blank" rel="noopener noreferrer" className="text-zinc-300 hover:text-white underline underline-offset-2">{selected.id}</a>{selected.imdb_id ? <> · IMDB <a href={`https://www.imdb.com/title/${selected.imdb_id}`} target="_blank" rel="noopener noreferrer" title={metaInfo.avSpecs && metaInfo.imdb_id === selected.imdb_id ? [metaInfo.avSpecs.quality, ...(metaInfo.avSpecs.formats ?? [])].filter(Boolean).join(" · ") : undefined} className={`${metaInfo.avSpecs && metaInfo.imdb_id === selected.imdb_id ? "text-emerald-400 hover:text-emerald-300" : "text-zinc-300 hover:text-white"} underline underline-offset-2`}>{selected.imdb_id}</a></> : ""}{tvdbId ? <> · TVDB <a href={`https://thetvdb.com/?tab=series&id=${tvdbId}`} target="_blank" rel="noopener noreferrer" className="text-zinc-300 hover:text-white underline underline-offset-2">{tvdbId}</a></> : ""}
                       {([
                         { name: "Kitsu", ids: selected.anime_ids?.kitsu ?? [], base: "https://kitsu.app/anime/" },
                         { name: "MAL", ids: selected.anime_ids?.mal ?? [], base: "https://myanimelist.net/anime/" },

@@ -2,14 +2,18 @@ import { createHash } from "node:crypto"
 import sharp from "sharp"
 import { renderGenreBadge, renderSVG } from "@/lib/svg-badge"
 import { renderMultiRatings } from "@/lib/multi-rating-renderer"
-import { loadSeparateRatingLogo, renderSeparateRatingsBottom } from "@/lib/separate-rating-renderer"
+import { loadSeparateRatingLogo, renderSeparateRatingsBottom, renderSeparateRatingsNotch, renderSeparateRatingsSideNotch } from "@/lib/separate-rating-renderer"
 import { TOP_SHADOW_FILTER, TOP_SHADOW_PAD, escSvg, estimateTextWidth, fontFamilyFor, notchPathD } from "@/lib/badge-svg-shared"
 import { formatSeparateValue } from "@/lib/ratings"
-import { badgeBody, badgeCanvasForBody, fitBadgeToCanvas, insertFrostedGlassUnderlays, scaleBadgeBleed } from "@/lib/poster-render-helpers"
+import { adaptiveAccentHexForBand, badgeBody, badgeCanvasForBody, extractSceneTint, fitBadgeToCanvas, insertFrostedGlassUnderlays, scaleBadgeBleed } from "@/lib/poster-render-helpers"
 import type { PosterComposite } from "@/lib/poster-render-helpers"
 import { computeRegionStats } from "@/lib/image-utils"
 import { TOP_LIGHT_LUMINANCE } from "@/lib/constants"
+import { THUMBNAIL_BADGE_STYLES, THUMBNAIL_NEUTRAL_EXTRA_STYLES, notchMaterialOf, type ThumbnailBadgeStyle } from "@/lib/badge-styles"
+import type { BadgeStyle, NotchEdge } from "@/lib/badge-styles"
+import { genreBadgeConsumesAccent } from "@/lib/badge-layout"
 import { RENDER_VERSION } from "@/lib/render-version"
+import { containScale, frameToPx, serializeBadgeFrame, type BadgeFrame } from "@/lib/badge-frame"
 import type { BadgeBleed } from "@/lib/poster-render-helpers"
 import { readResponseBodyCapped } from "@/lib/outbound-stats"
 import { isTmdbImageCdnUrl } from "@/lib/resolve-image"
@@ -76,8 +80,8 @@ export const DEFAULT_THUMBNAIL_BADGE_MODE: ThumbnailBadgeMode = "both"
  * `dot` id is accepted by `parseThumbnailBadgeStyle` and normalized to
  * `circle` (never a separate value, so there is only one cache identity).
  */
-export const THUMBNAIL_BADGE_STYLES = ["pill", "bordo", "vetro", "branded", "naked", "score", "circle"] as const
-export type ThumbnailBadgeStyle = (typeof THUMBNAIL_BADGE_STYLES)[number]
+export { THUMBNAIL_BADGE_STYLES }
+export type { ThumbnailBadgeStyle }
 export const DEFAULT_THUMBNAIL_BADGE_STYLE: ThumbnailBadgeStyle = "pill"
 
 /**
@@ -143,9 +147,12 @@ export function parseThumbnailBadgeScale(raw: string | null | undefined): number
  * EPISODE vote; a branded IMDb pill is reserved for an explicitly
  * episode-scoped custom rating.
  */
-export const THUMBNAIL_VOTE_SOURCES = ["tmdb", "imdb"] as const
+export const THUMBNAIL_VOTE_SOURCES = ["tmdb", "imdb", "both"] as const
+/** Requested source (`both` = IMDb + TMDB; honoured only by the brand-mark styles `rings`/`branded`, every other style draws the first available one). */
 export type ThumbnailVoteSource = (typeof THUMBNAIL_VOTE_SOURCES)[number]
-export const DEFAULT_THUMBNAIL_VOTE_SOURCE: ThumbnailVoteSource = "imdb"
+/** A concrete vote provider: what a drawn value actually comes from. */
+export type ThumbnailVoteProvider = Exclude<ThumbnailVoteSource, "both">
+export const DEFAULT_THUMBNAIL_VOTE_SOURCE: ThumbnailVoteProvider = "imdb"
 
 /**
  * `?source` parser: `imdb`/`tmdb` (case-insensitive). Absent means `imdb`
@@ -568,8 +575,8 @@ const MAX_STILL_URL_LENGTH = 1024
  * So the horizontal margin must clear the widest measured crop (Nuvio TV
  * 400x263 -> 23.12px); 26px leaves ~2.9px of raster/rounding headroom and
  * keeps the visible body inside at every anchor/style/scale. Vertical crop
- * does not happen on those cards (the image height always fits), so 12px only
- * keeps the body clear of the rounded corners (Nuvio radius presets are
+ * does not happen on those cards (the image height always fits), so 4px only
+ * keeps the body off the very edge (the 26px horizontal margin already clears the rounded corners; Nuvio radius presets are
  * 0..16dp).
  *
  * Margins scale with the canvas width so the same fraction survives at every
@@ -592,6 +599,31 @@ export function thumbnailBadgeSafeMarginY(width: number): number {
 }
 
 const THUMBNAIL_BADGE_GAP = 6
+/** Upscale caps for frames (the frame is a box the user draws; content is never stretched past these). */
+const STACK_FRAME_MAX_UPSCALE = 2
+const FILLER_FRAME_MAX_UPSCALE = 1.5
+
+/**
+ * Frame box (canvas px) clamped to the safe margins: clients crop thumbnails in
+ * rounded cards, so a frame can never push a badge into the cropped band. A frame
+ * entirely outside the safe area falls back to the safe area itself.
+ */
+function clampThumbnailFrameBox(
+  box: { left: number; top: number; w: number; h: number },
+  width: number,
+  height: number,
+  marginX: number,
+  marginY: number,
+): { left: number; top: number; w: number; h: number } {
+  const left = Math.max(marginX, box.left)
+  const top = Math.max(marginY, box.top)
+  const right = Math.min(width - marginX, box.left + box.w)
+  const bottom = Math.min(height - marginY, box.top + box.h)
+  if (right - left < 1 || bottom - top < 1) {
+    return { left: marginX, top: marginY, w: Math.max(1, width - marginX * 2), h: Math.max(1, height - marginY * 2) }
+  }
+  return { left, top, w: right - left, h: bottom - top }
+}
 
 /**
  * Source size of the still fetch for an allowlisted canvas width.
@@ -916,6 +948,10 @@ export interface ThumbnailCacheKeyInput {
    * so a garbage value can never fragment the cache.
    */
   readonly fillerLang?: string
+  /** Stack frame (`vfr`); absent = historical placement and key. */
+  readonly stackFrame?: BadgeFrame | null
+  /** Filler chip frame (`ffr`); only part of the key when a `corner` chip is drawn. */
+  readonly fillerFrame?: BadgeFrame | null
 }
 
 /**
@@ -995,9 +1031,15 @@ export function thumbnailCacheKey(input: ThumbnailCacheKeyInput): string {
   const fillerFragment = input.filler
     ? `:fl${input.filler}:fln${fillerLanguageTag(input.fillerLang)}:fls${input.fillerStyle ?? "corner"}`
     : ""
+  // Frames: an explicit frame is a different image. Absent = no fragment (byte-identical
+  // key). The filler frame only counts when a `corner` chip is actually drawn.
+  const stackFrameFragment = input.stackFrame ? `:vfr${serializeBadgeFrame(input.stackFrame)}` : ""
+  const fillerFrameFragment = input.filler && (input.fillerStyle ?? "corner") === "corner" && input.fillerFrame
+    ? `:ffr${serializeBadgeFrame(input.fillerFrame)}`
+    : ""
   // RENDER_VERSION namespaces the entry like the poster key: a renderer change
   // can never be served from a pre-change PNG.
-  return `thumbnail:v${RENDER_VERSION}:episode:${input.seriesId}:${input.seasonNumber}:${input.episodeNumber}:${stillPathHash(input.still)}:${input.width}:${input.badges}:bs${badgeStyle}:a${anchor}:x${ox}:y${oy}:sc${scale}:mx${THUMBNAIL_BADGE_SAFE_MARGIN_X}:my${THUMBNAIL_BADGE_SAFE_MARGIN_Y}:pr${provider}:src${voteSource}:si${stills}:b${input.blur ? 1 : 0}:${input.languages}${rotationFragment}${epochFragment}${fillerFragment}`
+  return `thumbnail:v${RENDER_VERSION}:episode:${input.seriesId}:${input.seasonNumber}:${input.episodeNumber}:${stillPathHash(input.still)}:${input.width}:${input.badges}:bs${badgeStyle}:a${anchor}:x${ox}:y${oy}:sc${scale}:mx${THUMBNAIL_BADGE_SAFE_MARGIN_X}:my${THUMBNAIL_BADGE_SAFE_MARGIN_Y}:pr${provider}:src${voteSource}:si${stills}:b${input.blur ? 1 : 0}:${input.languages}${rotationFragment}${epochFragment}${fillerFragment}${stackFrameFragment}${fillerFrameFragment}`
 }
 
 export class ThumbnailRenderError extends Error {
@@ -1181,7 +1223,12 @@ export interface RenderEpisodeThumbnailInput {
    */
   readonly customRatingsScope?: ThumbnailCustomRatingScope
   /** Provenance of `voteAverage`; absent = `imdb`. Does not change the ★ recipe. */
-  readonly voteSource?: ThumbnailVoteSource
+  readonly voteSource?: ThumbnailVoteProvider
+  /**
+   * Second provider vote (`?source=both`). Drawn next to `voteAverage` only by
+   * the brand-mark styles (`rings`, `branded`); every other style ignores it.
+   */
+  readonly secondVote?: { readonly source: ThumbnailVoteProvider; readonly value: number } | null
   /** Blur the still (spoiler protection); badges are always composited after. */
   readonly blur: boolean
   /**
@@ -1202,6 +1249,17 @@ export interface RenderEpisodeThumbnailInput {
    * classified episode never renders an unlabeled or raw-key chip.
    */
   readonly fillerLabel?: string | null
+  /**
+   * Frame (`x,y,w,h` permille of the thumbnail canvas) of the vote/custom badge
+   * stack. When set it replaces anchor/offset/scale: the stack is scaled as one
+   * unit (contain, centred) into the frame. Absent = historical placement.
+   */
+  readonly stackFrame?: BadgeFrame | null
+  /**
+   * Frame of the filler chip (`corner` style only; strip/notch ignore it).
+   * The chip is contained and centred in the frame; the auto stack avoids it.
+   */
+  readonly fillerFrame?: BadgeFrame | null
   readonly signal?: AbortSignal
 }
 
@@ -1217,11 +1275,16 @@ export interface RenderEpisodeThumbnailResult {
    */
   readonly rendered: { readonly vote: boolean; readonly custom: boolean; readonly filler?: true }
   /** Provenance of the drawn ★ value, echoed for diagnostics/tests. */
-  readonly voteSource: ThumbnailVoteSource
+  readonly voteSource: ThumbnailVoteProvider
   /** Base actually used (TVDB can fail open to the TMDB path). */
   readonly stillSource: ThumbnailStillSource
   /** Visible stack box on the thumbnail canvas (drag/debug geometry). */
   readonly geometry: { readonly left: number; readonly top: number; readonly w: number; readonly h: number }
+  /** Visible body of the `corner` filler chip (canvas px); absent when no corner chip is drawn. */
+  readonly fillerGeometry?: { readonly left: number; readonly top: number; readonly w: number; readonly h: number }
+  /** True when an explicit frame placed the vote/custom stack / the corner chip. */
+  readonly stackFramed?: boolean
+  readonly fillerFramed?: boolean
 }
 
 /** `badges` diagnostics payload the shared enlarged-preview drag layer parses. */
@@ -1229,13 +1292,17 @@ export interface ThumbnailBadgeGeometryReport {
   readonly badges: {
     readonly canvasW: number
     readonly canvasH: number
-    /** No independent top slot exists on a thumbnail. */
-    readonly kind: null
+    /** `extra` = the corner filler chip is drawn (its frame family); otherwise no top slot. */
+    readonly kind: "extra" | null
     readonly layout: "ranked"
     /** The badge stack is the single movable family (`genre`). */
     readonly families: {
       readonly genre: RenderEpisodeThumbnailResult["geometry"]
+      /** Corner filler chip body (frame family `extra` of the shared drag layer). */
+      readonly extra?: RenderEpisodeThumbnailResult["geometry"]
     }
+    /** Server truth for the frame locks: stack = `genre`, chip = `extra`. */
+    readonly framed: Record<"network" | "quality" | "separate" | "logo" | "rank" | "extra" | "genre", boolean>
     /** The stack X offset is always applied: no locked axis. */
     readonly fixedX: Record<string, boolean>
     /** Every pill moves with the stack: no per-item or ghost targets. */
@@ -1255,15 +1322,19 @@ export interface ThumbnailBadgeGeometryReport {
  * per-item/ghost targets.
  */
 export function thumbnailBadgeGeometryReport(
-  result: Pick<RenderEpisodeThumbnailResult, "w" | "h" | "geometry">,
+  result: Pick<RenderEpisodeThumbnailResult, "w" | "h" | "geometry" | "fillerGeometry" | "stackFramed" | "fillerFramed">,
 ): ThumbnailBadgeGeometryReport {
   return {
     badges: {
       canvasW: result.w,
       canvasH: result.h,
-      kind: null,
+      kind: result.fillerGeometry ? "extra" : null,
       layout: "ranked",
-      families: { genre: result.geometry },
+      families: { genre: result.geometry, ...(result.fillerGeometry ? { extra: result.fillerGeometry } : {}) },
+      framed: {
+        network: false, quality: false, separate: false, logo: false, rank: false,
+        extra: result.fillerFramed === true, genre: result.stackFramed === true,
+      },
       fixedX: {},
       items: [],
     },
@@ -1541,7 +1612,9 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
   const badgeStyle = input.badgeStyle ?? DEFAULT_THUMBNAIL_BADGE_STYLE
   // Badge-stack scale (percent of the standard render). 100 = historical size
   // and the exact old pipeline (the bitmap is never touched).
-  const badgeScale = input.badgeScale ?? DEFAULT_THUMBNAIL_BADGE_SCALE
+  // With a stack frame the frame owns the size: badges are built at 100 and scaled once, as a unit, below.
+  const stackFrame = input.stackFrame ?? null
+  const badgeScale = stackFrame ? DEFAULT_THUMBNAIL_BADGE_SCALE : (input.badgeScale ?? DEFAULT_THUMBNAIL_BADGE_SCALE)
   // The branded path is its own material: only an explicit `branded` choice
   // selects it, and then bordo/vetro/pill are ignored. Other styles ignore
   // brand entirely (custom ratings fall back to the neutral text pill).
@@ -1557,7 +1630,25 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
   // and the same "no badge on missing/zero vote" contract, only the shape
   // differs. Legacy `dot` is normalized to `circle` by the parser.
   const useCircle = badgeStyle === "circle"
-  const voteBadgeStyle = badgeStyle === "bordo" || badgeStyle === "vetro" ? badgeStyle : "pill"
+  // `rings` reuses the poster `bottom-rings` renderer: one round brand ring per
+  // source (vote + genuine per-episode custom rating) in a single row.
+  const useRings = badgeStyle === "rings" || badgeStyle === "ring-number" || badgeStyle === "ring-label" || badgeStyle === "ring-capsule"
+  // Poster bottom-row id of the ring variant (`rings` = classic arc, `ring-*` = with the vote).
+  const ringsVariant = (badgeStyle === "rings" ? "bottom-rings" : `bottom-${badgeStyle}`) as "bottom-rings" | "bottom-ring-number" | "bottom-ring-label" | "bottom-ring-capsule"
+  // Neutral vote pill recipe: `pill`/`bordo`/`vetro` plus the poster genre
+  // styles added for thumbnails. Everything else (branded/naked/score/circle)
+  // has its own path and uses the satin pill as its neutral fallback.
+  // `notch-*` is a flush-to-bottom-edge plate with its own placement (below).
+  const voteIsNotch = notchMaterialOf(badgeStyle) !== null
+  const voteBadgeStyle: BadgeStyle = badgeStyle === "bordo" || badgeStyle === "vetro" || voteIsNotch
+    || (THUMBNAIL_NEUTRAL_EXTRA_STYLES as readonly string[]).includes(badgeStyle)
+    ? (badgeStyle as BadgeStyle)
+    : "pill"
+  // Extra styles re-measure the still under the plate (like `vetro`) so white
+  // text stays readable on light stills. `pill`/`bordo` keep the historical
+  // single render, byte-identical.
+  const votePolarityAware = !voteIsNotch && (voteBadgeStyle === "vetro"
+    || (THUMBNAIL_NEUTRAL_EXTRA_STYLES as readonly string[]).includes(voteBadgeStyle))
   // Base image: the TVDB leg is strictly best-effort. Any miss (no URL, invalid
   // host/path, transport error, non-image body) fails open to the supplied
   // still, so a third-party lookup can never turn a thumbnail into a 500. The
@@ -1599,7 +1690,7 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
   // (series IMDb/Trakt fetched by series id) must never be presented as the
   // episode's IMDb value next to the still. `pickBrandedThumbnailRating`
   // returns null for the default/`"title"` scope, so the text pill stays.
-  const brandedRating = wantsCustom && useBranded
+  const brandedRating = wantsCustom && (useBranded || useRings)
     ? pickBrandedThumbnailRating(input.customRatings, input.customRatingsScope)
     : null
 
@@ -1614,19 +1705,28 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
 
   let voteBadge: ThumbnailBadge | null = null
   let customBadge: ThumbnailBadge | null = null
+  // Notch vote: flush to the bottom edge, NOT part of the corner stack.
+  let notchBadge: ThumbnailBadge | null = null
   // Neutral vote pill through the shared genre-badge recipe. `light` = the
   // still behind the badge is light (same polarity rule as the poster bands).
-  const renderNeutralVote = (light: boolean) => renderGenreBadge(
+  // Accent from the still itself (same extraction + per-band normalization as
+  // the poster) only for styles that actually paint it; others skip the work.
+  // Deterministic on the still bytes, so the cache key needs no new term.
+  const voteAccent = wantsVote && genreBadgeConsumesAccent(voteBadgeStyle)
+    ? adaptiveAccentHexForBand(await extractSceneTint(base, null, null), "#555555", null)
+    : undefined
+  const renderNeutralVote = (light: boolean, notchEdge?: NotchEdge) => renderGenreBadge(
     "",
     input.voteAverage,
     width,
     undefined,
     voteBadgeStyle,
-    undefined,
+    voteAccent,
     light,
     { showGenre: false, showYear: false, showRating: true },
     100,
     "inter",
+    notchEdge,
   )
   const fitVote = async (b: { png: Buffer; w: number; h: number }) =>
     fitBadgeToCanvas(await scaleThumbnailBadge(b, badgeScale), maxW, perMaxH)
@@ -1634,6 +1734,26 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
   // the plate + light/dark polarity measured under the plate itself.
   const voteIsGlass = badgeStyle === "vetro"
   const glassLayers = new Set<PosterComposite>()
+  let ringsMergedCustom = false
+  // `both`: the second provider vote joins the brand-mark styles (rings,
+  // branded, notch).
+  const voteItems: { id: string; value: number }[] = wantsVote ? [{ id: voteSource, value: input.voteAverage }] : []
+  const second = input.secondVote
+  if (wantsVote && second && second.source !== voteSource && Number.isFinite(second.value) && second.value > 0) {
+    voteItems.push({ id: second.source, value: second.value })
+  }
+  // Notch + two votes: the poster separate-ratings notch (logo + score rows,
+  // side plate on right/left, step on the bottom) instead of the neutral ★.
+  // A single vote keeps the historical ★ notch.
+  const brandNotchVote = voteIsNotch && voteItems.length > 1
+    ? async (light: boolean, edge: NotchEdge): Promise<ThumbnailBadge | null> => {
+        const stack = edge === "bottom"
+          ? await renderSeparateRatingsNotch(voteItems, width, badgeStyle as "notch-crema" | "notch-vetro" | "notch-inchiostro" | "notch-sfumato", "inter", 130, maxW, light)
+          : await renderSeparateRatingsSideNotch(voteItems, width, light, notchMaterialOf(badgeStyle)!, edge === "left" ? "left" : "right", "inter", 130)
+        if (!stack) return null
+        return { png: stack.png, w: stack.w, h: stack.h, ...(stack.body ? { bleed: { x: stack.body.left, y: stack.body.top, w: stack.body.w, h: stack.body.h } } : {}) }
+      }
+    : null
   if (wantsVote) {
     // Branded style: the vote source's own logo + inline score through the
     // SHARED separate-rating renderer (same `public/rating/*.svg` brand map).
@@ -1642,7 +1762,7 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
     // → neutral text pill fallback below (never a broken image).
     const brandedVote = badgeStyle === "branded" && !brandedRating
       ? await renderSeparateRatingsBottom(
-          [{ id: voteSource, value: input.voteAverage }],
+          voteItems,
           width,
           "bottom-pills",
           "inter",
@@ -1670,35 +1790,57 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
     const circleVote = useCircle
       ? await renderScoreCircleVoteBadge(voteSource, input.voteAverage, width)
       : null
+    // Rings: vote source + (when genuinely per-episode) the custom rating, as
+    // one row of brand rings. The custom item is consumed here, so the separate
+    // custom badge below is skipped. Null (missing logo) → neutral pill.
+    const ringsVote = useRings
+      ? await renderSeparateRatingsBottom(
+          [...voteItems, ...(brandedRating && !voteItems.some((i) => i.id === brandedRating.id) ? [brandedRating] : [])],
+          width,
+          ringsVariant,
+          "inter",
+          130,
+          maxW,
+        )
+      : null
+    if (ringsVote && brandedRating) ringsMergedCustom = true
     const voteSourceBadge = useCircle
       ? circleVote
+      : ringsVote
+        ? ringsVote
       : useScore
         ? scoreVote
-        : brandedVote ?? nakedVote ?? await renderNeutralVote(false)
-    if (voteSourceBadge) voteBadge = await fitVote(voteSourceBadge)
+        : brandedVote ?? nakedVote ?? (brandNotchVote ? await brandNotchVote(false, "bottom") : null) ?? await renderNeutralVote(false, voteIsNotch ? "bottom" : undefined)
+    if (voteSourceBadge) {
+      const fitted = await fitVote(voteSourceBadge)
+      if (voteIsNotch) notchBadge = fitted
+      else voteBadge = fitted
+    }
   }
-  if (wantsCustom && brandedRating) {
+  if (wantsCustom && brandedRating && !ringsMergedCustom) {
     // Branded single pill: reused shared renderer (logo + inline score), not a
     // second implementation. `bottom-pills` is the horizontal TOP-parity
     // layout; the renderer's own fit keeps the row inside `maxW` and the
-    // canvas fit below bounds the height.
+    // canvas fit below bounds the height. `rings` (custom without a vote)
+    // draws the same item as a ring.
     const branded = await renderSeparateRatingsBottom(
       [brandedRating],
       width,
-      "bottom-pills",
+      useRings ? ringsVariant : "bottom-pills",
       "inter",
       130,
       maxW,
     )
     if (branded) customBadge = await fitBadgeToCanvas(await scaleThumbnailBadge(branded, badgeScale), maxW, perMaxH)
   }
-  if (wantsCustom && !customBadge) {
+  if (wantsCustom && !customBadge && !ringsMergedCustom) {
     // Fallback (unknown brand, non-positive value, or missing logo asset):
     // the shared text pill. The thumbnail still caps it to one item.
     const custom = await renderMultiRatings([input.customRatings[0]], maxW, false, "inter")
     if (custom) customBadge = await fitBadgeToCanvas(await scaleThumbnailBadge(custom, badgeScale), maxW, perMaxH)
   }
 
+  let notchRect: { left: number; top: number; w: number; h: number } | null = null
   const composites: { input: Buffer; left: number; top: number }[] = []
   const rendered: { vote: boolean; custom: boolean; filler?: true } = { vote: false, custom: false }
   // Filler banner: composed FIRST (so the badge stack draws above it) and only
@@ -1729,8 +1871,31 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
     composites.push({ input: fillerNotch.png, left: fillerNotch.left - TOP_SHADOW_PAD, top: 0 })
     rendered.filler = true
   }
+  // Frame of the corner chip: contained + centred in the (safe-clamped) frame.
+  let fillerRect: { left: number; top: number; w: number; h: number } | null = null
+  let fillerFramed = false
   if (fillerBanner) {
-    composites.push({ input: fillerBanner.png, left: 0, top: 0 })
+    const fillerBox = fillerStyle === "corner" && input.fillerFrame
+      ? clampThumbnailFrameBox(frameToPx(input.fillerFrame, width, height), width, height, 0, 0)
+      : null
+    if (fillerBox) {
+      const k = containScale(fillerBanner.w, fillerBanner.h, fillerBox.w, fillerBox.h, FILLER_FRAME_MAX_UPSCALE)
+      const bmpW = FILLER_CHIP_MARGIN + fillerBanner.w + FILLER_BANNER_SHADOW_PAD
+      const bmpH = FILLER_CHIP_MARGIN + fillerBanner.h + FILLER_BANNER_SHADOW_PAD
+      const scaled = k === 1
+        ? fillerBanner.png
+        : await sharp(fillerBanner.png).resize(Math.max(1, Math.round(bmpW * k)), Math.max(1, Math.round(bmpH * k)), { fit: "fill" }).png().toBuffer()
+      const bodyW = Math.max(1, Math.round(fillerBanner.w * k))
+      const bodyH = Math.max(1, Math.round(fillerBanner.h * k))
+      const bodyLeft = Math.round(fillerBox.left + (fillerBox.w - bodyW) / 2)
+      const bodyTop = Math.round(fillerBox.top + (fillerBox.h - bodyH) / 2)
+      composites.push({ input: scaled, left: bodyLeft - Math.round(FILLER_CHIP_MARGIN * k), top: bodyTop - Math.round(FILLER_CHIP_MARGIN * k) })
+      fillerRect = { left: bodyLeft, top: bodyTop, w: bodyW, h: bodyH }
+      fillerFramed = true
+    } else {
+      composites.push({ input: fillerBanner.png, left: 0, top: 0 })
+      if (fillerStyle === "corner") fillerRect = { left: FILLER_CHIP_MARGIN, top: FILLER_CHIP_MARGIN, w: fillerBanner.w, h: fillerBanner.h }
+    }
     rendered.filler = true
   }
   // Corner-anchored stack (default top-right = TOP convention). `badgeBody`
@@ -1749,26 +1914,48 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
   const rawOffsetY = input.offsetY ?? 0
   const anchorRight = anchor === "tr" || anchor === "br"
   const anchorBottom = anchor === "bl" || anchor === "br"
+  // Stack frame: one contain factor on the union box of the (100%) badges, applied to each badge
+  // separately (the frosted-glass underlay is per layer) and to the gap; centred in the frame.
+  const stackFrameBox = stackFrame
+    ? clampThumbnailFrameBox(frameToPx(stackFrame, width, height), width, height, 0, 0)
+    : null
+  let stackScalePct = 100
+  let stackGap = THUMBNAIL_BADGE_GAP
+  if (stackFrameBox && (voteBadge || customBadge)) {
+    const raw = [voteBadge, customBadge].filter((b): b is ThumbnailBadge => b !== null).map((b) => badgeBody(b))
+    const rawH = raw.reduce((sum, body) => sum + body.h, 0) + THUMBNAIL_BADGE_GAP * Math.max(0, raw.length - 1)
+    const rawW = raw.reduce((max, body) => Math.max(max, body.w), 0)
+    const k = containScale(rawW, rawH, stackFrameBox.w, stackFrameBox.h, STACK_FRAME_MAX_UPSCALE)
+    stackScalePct = k * 100
+    if (k !== 1) {
+      stackGap = Math.max(1, Math.round(THUMBNAIL_BADGE_GAP * k))
+      if (voteBadge) voteBadge = await scaleThumbnailBadge(voteBadge, k * 100)
+      if (customBadge) customBadge = await scaleThumbnailBadge(customBadge, k * 100)
+    }
+  }
   const stack = [voteBadge, customBadge].filter((b): b is ThumbnailBadge => b !== null)
   const stackBodies = stack.map((badge) => badgeBody(badge))
   const stackH = stackBodies.reduce((sum, body) => sum + body.h, 0)
-    + THUMBNAIL_BADGE_GAP * Math.max(0, stackBodies.length - 1)
+    + stackGap * Math.max(0, stackBodies.length - 1)
   const widestBody = stackBodies.reduce((max, body) => Math.max(max, body.w), 0)
   // The corner chip occupies the top-left. A `tl` stack always starts below it;
   // a `tr` stack moves ONLY when the chip actually reaches its box (long label),
   // and bottom anchors never move. `fillerBanner.w` is the visible plate width.
   // A full-width strip covers the whole top edge, so both top anchors move
   // below it; bottom anchors keep their historical placement.
-  const cornerChipWidth = fillerBanner && fillerStyle === "corner" ? FILLER_CHIP_MARGIN + fillerBanner.w : 0
+  const cornerChipWidth = fillerBanner && fillerStyle === "corner" && !fillerFramed ? FILLER_CHIP_MARGIN + fillerBanner.w : 0
   const topStackBody = stackBodies[0]
   const trCollides =
-    fillerStyle === "corner" && anchor === "tr" && topStackBody
+    fillerStyle === "corner" && !fillerFramed && anchor === "tr" && topStackBody
       ? cornerChipWidth + THUMBNAIL_BADGE_GAP > width - safeMarginX - topStackBody.w
       : false
   const maxOffsetX = Math.max(0, width - safeMarginX * 2 - widestBody)
+  // The margin is only the PRESET inset (where the corner buttons park the
+  // badge); manual drag is free up to the canvas edge, so the range extends
+  // by the inset on the edge side.
   const offsetX = anchorRight
-    ? Math.max(-maxOffsetX, Math.min(0, rawOffsetX))
-    : Math.max(0, Math.min(maxOffsetX, rawOffsetX))
+    ? Math.max(-(maxOffsetX + safeMarginX), Math.min(safeMarginX, rawOffsetX))
+    : Math.max(-safeMarginX, Math.min(maxOffsetX + safeMarginX, rawOffsetX))
   // Notch filler: a top stack moves below it only when the two horizontal spans
   // (fillets included, plus the gap) meet. Bottom anchors never move.
   const stackLeftX = (anchorRight ? width - safeMarginX - widestBody : safeMarginX) + offsetX
@@ -1776,7 +1963,16 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
     && stackLeftX < fillerNotch.left + fillerNotch.w + THUMBNAIL_BADGE_GAP
     && stackLeftX + widestBody > fillerNotch.left - THUMBNAIL_BADGE_GAP
   const notchShift = fillerNotch && notchFillerHit ? fillerNotch.h + THUMBNAIL_BADGE_GAP : 0
-  const bannerShift = fillerBanner && !anchorBottom
+  // Framed chip: the chip is wherever the user put it, so the historical top-left rules do not apply.
+  // An auto (unframed) top stack moves below the chip only when their boxes actually meet.
+  const offsetYForHit = Math.max(0, rawOffsetY)
+  const framedChipHit = fillerFramed && fillerRect !== null && !stackFrameBox && !anchorBottom
+    && stackLeftX < fillerRect.left + fillerRect.w + THUMBNAIL_BADGE_GAP
+    && stackLeftX + widestBody > fillerRect.left - THUMBNAIL_BADGE_GAP
+    && safeMarginY + offsetYForHit < fillerRect.top + fillerRect.h + THUMBNAIL_BADGE_GAP
+    && safeMarginY + offsetYForHit + stackH > fillerRect.top - THUMBNAIL_BADGE_GAP
+  const framedChipShift = framedChipHit && fillerRect ? Math.max(0, fillerRect.top + fillerRect.h + THUMBNAIL_BADGE_GAP - safeMarginY) : 0
+  const bannerShift = stackFrameBox ? 0 : fillerFramed ? framedChipShift : fillerBanner && !anchorBottom
     ? fillerStyle === "strip"
       ? fillerBanner.h + THUMBNAIL_BADGE_GAP
       : anchor === "tl" || trCollides
@@ -1787,9 +1983,12 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
   // exactly that inset; every other anchor keeps the historical range.
   const maxOffsetY = Math.max(0, height - safeMarginY * 2 - stackH - bannerShift)
   const offsetY = anchorBottom
-    ? Math.max(-maxOffsetY, Math.min(0, rawOffsetY))
-    : Math.max(0, Math.min(maxOffsetY, rawOffsetY))
-  let cursorTop = (anchorBottom ? height - safeMarginY - stackH : safeMarginY + bannerShift) + offsetY
+    ? Math.max(-(maxOffsetY + safeMarginY), Math.min(safeMarginY, rawOffsetY))
+    : Math.max(-safeMarginY, Math.min(maxOffsetY + safeMarginY, rawOffsetY))
+  let cursorTop = stackFrameBox
+    ? Math.round(stackFrameBox.top + (stackFrameBox.h - stackH) / 2)
+    : (anchorBottom ? height - safeMarginY - stackH : safeMarginY + bannerShift) + offsetY
+  const stackFrameLeft = stackFrameBox ? Math.round(stackFrameBox.left + (stackFrameBox.w - widestBody) / 2) : 0
   let unionLeft = Number.POSITIVE_INFINITY
   let unionTop = Number.POSITIVE_INFINITY
   let unionRight = 0
@@ -1797,16 +1996,20 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
   for (let i = 0; i < stack.length; i++) {
     const badge = stack[i]!
     const body = stackBodies[i]!
-    const bodyLeft = (anchorRight ? width - safeMarginX - body.w : safeMarginX) + offsetX
+    const bodyLeft = stackFrameBox
+      ? Math.round(stackFrameLeft + (widestBody - body.w) / 2)
+      : (anchorRight ? width - safeMarginX - body.w : safeMarginX) + offsetX
     const canvas = badgeCanvasForBody(bodyLeft, cursorTop, badge)
     let layerPng = badge.png
-    if (voteIsGlass && badge === voteBadge) {
-      // Glass box dims do not depend on polarity, so the light re-render keeps
-      // exactly this canvas/position.
+    if (votePolarityAware && badge === voteBadge) {
+      // The light re-render must keep this canvas/position: it is only used
+      // when its bitmap has exactly the same size as the dark one (glass dims
+      // never depend on polarity; the other styles are checked here).
       const stats = await computeRegionStats(base, bodyLeft, cursorTop, body.w, body.h, { width, height })
       if (stats && stats.mean / 255 > TOP_LIGHT_LUMINANCE) {
-        const light = await fitVote(await renderNeutralVote(true))
-        if (light) layerPng = light.png
+        const light0 = await fitVote(await renderNeutralVote(true))
+        const light = light0 && stackScalePct !== 100 ? await scaleThumbnailBadge(light0, stackScalePct) : light0
+        if (light && (voteIsGlass || (light.w === badge.w && light.h === badge.h))) layerPng = light.png
       }
     }
     const layer = { input: layerPng, left: Math.round(canvas.left), top: Math.round(canvas.top) }
@@ -1816,12 +2019,71 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
     unionTop = Math.min(unionTop, cursorTop)
     unionRight = Math.max(unionRight, bodyLeft + body.w)
     unionBottom = Math.max(unionBottom, cursorTop + body.h)
-    cursorTop += body.h + THUMBNAIL_BADGE_GAP
+    cursorTop += body.h + stackGap
+  }
+  if (notchBadge) {
+    // Notch vote: snaps to the NEAREST of bottom / right / left edge, judged on
+    // where the corner anchor + manual offsets would put the plain plate (ties
+    // prefer bottom, then right). Body is flush with that edge; the concave
+    // fillets (`reach`) stay inside the canvas; the free axis is clamped so the
+    // tips never leave it. tl/tr by default land on a side edge, bl/br on the
+    // bottom.
+    const body0 = badgeBody(notchBadge)
+    // Violet frame (stack frame): the frame owns size and position, as for the
+    // corner stack: the plate is contained into the frame box and its CENTRE
+    // is what picks the edge and slides along it.
+    // The RAW frame box is used (not the safe-margin clamp of the corner stack):
+    // clamping crops a frame that hugs an edge, which is exactly where a notch
+    // lives, and would shrink the plate while dragging.
+    const nFrame = stackFrame ? frameToPx(stackFrame, width, height) : null
+    const frameK = nFrame
+      ? containScale(body0.w, body0.h, nFrame.w, nFrame.h, STACK_FRAME_MAX_UPSCALE)
+      : 1
+    const bw0 = body0.w * frameK
+    const bh0 = body0.h * frameK
+    const vx = nFrame
+      ? nFrame.left + (nFrame.w - bw0) / 2
+      : (anchorRight ? width - safeMarginX - bw0 : safeMarginX) + rawOffsetX
+    const vy = nFrame
+      ? nFrame.top + (nFrame.h - bh0) / 2
+      : (anchorBottom ? height - safeMarginY - bh0 : safeMarginY) + rawOffsetY
+    const dBottom = height - (vy + bh0)
+    const dRight = width - (vx + bw0)
+    const dLeft = vx
+    const edge: NotchEdge = dBottom <= dRight && dBottom <= dLeft ? "bottom" : dRight <= dLeft ? "right" : "left"
+    const buildNotch = async (light: boolean): Promise<ThumbnailBadge> => {
+      const b = !light && edge === "bottom" ? notchBadge! : await fitVote((brandNotchVote ? await brandNotchVote(light, edge) : null) ?? await renderNeutralVote(light, edge))
+      // Contained scale can overshoot the canvas (fillets add height on the sides): fit again.
+      return frameK !== 1 ? fitBadgeToCanvas(await scaleThumbnailBadge(b, frameK * 100), width, height) : b
+    }
+    const nb = await buildNotch(false)
+    const body = badgeBody(nb)
+    // Shadow pad (scaled): bottom → bleed.y, side → canvas.w - body.w.
+    const padS = edge === "bottom" ? body.y : nb.w - body.w
+    const reach = edge === "bottom" ? Math.max(0, body.x - padS) : Math.max(0, body.y - padS)
+    let nbLeft: number
+    let nbTop: number
+    if (edge === "bottom") {
+      nbTop = height - body.h
+      nbLeft = Math.max(reach, Math.min(width - reach - body.w, nFrame ? vx : vx + (anchorRight ? -reach : reach)))
+    } else {
+      nbLeft = edge === "right" ? width - body.w : 0
+      nbTop = Math.max(reach, Math.min(height - reach - body.h, vy))
+    }
+    let nbPng = nb.png
+    const stats = await computeRegionStats(base, nbLeft, nbTop, body.w, body.h, { width, height })
+    if (stats && stats.mean / 255 > TOP_LIGHT_LUMINANCE) {
+      const light = await buildNotch(true)
+      if (light.w === nb.w && light.h === nb.h) nbPng = light.png
+    }
+    const canvas = badgeCanvasForBody(nbLeft, nbTop, nb)
+    composites.push({ input: nbPng, left: Math.round(canvas.left), top: Math.round(canvas.top) })
+    notchRect = { left: nbLeft, top: nbTop, w: body.w, h: body.h }
   }
   const geometry = stack.length > 0
     ? { left: unionLeft, top: unionTop, w: unionRight - unionLeft, h: unionBottom - unionTop }
-    : { left: 0, top: 0, w: 0, h: 0 }
-  if (voteBadge) rendered.vote = true
+    : notchRect ?? { left: 0, top: 0, w: 0, h: 0 }
+  if (voteBadge || notchBadge) rendered.vote = true
   if (customBadge) rendered.custom = true
 
   let png = base
@@ -1830,5 +2092,5 @@ export async function renderEpisodeThumbnail(input: RenderEpisodeThumbnailInput)
     if (glassLayers.size > 0) await insertFrostedGlassUnderlays(pipeline, composites, glassLayers, width, height)
     png = await pipeline.composite(composites).png().toBuffer()
   }
-  return { png, w: width, h: height, rendered, voteSource, stillSource, geometry }
+  return { png, w: width, h: height, rendered, voteSource, stillSource, geometry, ...(fillerRect ? { fillerGeometry: fillerRect } : {}), stackFramed: stackFrameBox !== null && (stack.length > 0 || notchBadge !== null), fillerFramed }
 }

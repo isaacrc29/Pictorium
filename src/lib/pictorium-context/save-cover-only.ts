@@ -16,7 +16,7 @@ import { isCustomPosterUrl } from "../utils"
 export type SaveCoverOnlyImplEditor = Pick<PosterEditorCtx,
   | "posterShape"
   | "selectedBackdrop"
-  | "setAutoRotateBackdrop"
+  | "setAutoRotateBackdropState"
   | "setAutoRotateCleanState"
   | "setExcludedBackdrops"
   | "setExcludedPosters"
@@ -39,7 +39,7 @@ export async function saveCoverOnlyImpl(ed: SaveCoverOnlyImplEditor, p: SaveCove
   const {
     posterShape,
     selectedBackdrop,
-    setAutoRotateBackdrop,
+    setAutoRotateBackdropState,
     setAutoRotateCleanState,
     setExcludedBackdrops,
     setExcludedPosters,
@@ -71,7 +71,7 @@ export async function saveCoverOnlyImpl(ed: SaveCoverOnlyImplEditor, p: SaveCove
     // saveCoverOnlyPost. Fallimento = edit conservati.
     if (shapeAtSave === "landscape") {
       setRotationBackdrops([])
-      setAutoRotateBackdrop(false)
+      setAutoRotateBackdropState(false, false)
       // Portrait preservato dal salvato: riallinea pool + opt-in non-clean
       // alla stessa verità del mapping (mai il live unsaved). Un mapping
       // opt-out può avere metadata non-clean residue: fuori dal pool.
@@ -125,7 +125,11 @@ export async function saveCoverOnlyImpl(ed: SaveCoverOnlyImplEditor, p: SaveCove
       // payload), quindi nessun override esplicito da conservare in live.
       setAutoRotateCleanState(false, false)
       setRotationBackdrops(prev?.cleanBackdrops ?? [])
-      setAutoRotateBackdrop(prev?.autoRotateBackdrop ?? false)
+      // null/assente = titolo salvato fermo (nessun false esplicito scritto).
+      setAutoRotateBackdropState(
+        prev?.autoRotateBackdrop ?? false,
+        prev?.autoRotateBackdrop != null,
+      )
       setExcludedPosters(prev?.excludedPosters ?? [])
       setExcludedBackdrops(prev?.excludedBackdrops ?? [])
       // Backdrop preservato dal salvato in portrait (il payload ignora il

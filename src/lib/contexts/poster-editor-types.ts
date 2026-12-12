@@ -44,13 +44,13 @@ import type { ActivePresetBaseline, ActivePresetMeta } from "@/lib/active-preset
 export type EditTargetShape = "portrait" | "landscape" | "thumbnail"
 
 /** Thumbnail vote-badge style (mirrors the renderer `bstyle` contract). */
-export type ThumbnailBadgeStyle = "pill" | "bordo" | "vetro" | "branded" | "naked" | "score" | "circle"
+export type ThumbnailBadgeStyle = import("@/lib/badge-styles").ThumbnailBadgeStyle
 
 /** Thumbnail badge-stack corner anchor (renderer `anchor` contract). */
 export type ThumbnailBadgeAnchor = "tl" | "tr" | "bl" | "br"
 
 /** Thumbnail ★ vote source (mirrors the renderer `source` contract; default IMDb). */
-export type ThumbnailVoteSource = "imdb" | "tmdb"
+export type ThumbnailVoteSource = "imdb" | "tmdb" | "both"
 
 /** Filler banner layout (mirrors the renderer `fillStyle` contract; default corner). */
 export type ThumbnailFillerStyle = "corner" | "strip" | "notch"
@@ -214,6 +214,10 @@ export interface PosterEditorCtx {
   networkFrame: string | null
   /** Cornice rating separati permille (shape aperta, solo Standard). */
   separateFrame: string | null
+  logoFrame: string | null
+  rankFrame: string | null
+  extraFrame: string | null
+  genreFrame: string | null
   separateAnchor: SeparateAnchor
   topBadgeAnchor: TopBadgeAnchor
   extraBadgeAnchor: ExtraBadgeAnchor
@@ -227,10 +231,18 @@ export interface PosterEditorCtx {
   defaultQualityFrame: string | null
   defaultNetworkFrame: string | null
   defaultSeparateFrame: string | null
+  defaultLogoFrame: string | null
+  defaultRankFrame: string | null
+  defaultExtraFrame: string | null
+  defaultGenreFrame: string | null
   /** Cornici globali landscape (flat `default<Family>FrameLandscape`). */
   defaultNetworkFrameLandscape: string | null
   defaultQualityFrameLandscape: string | null
   defaultSeparateFrameLandscape: string | null
+  defaultLogoFrameLandscape: string | null
+  defaultRankFrameLandscape: string | null
+  defaultExtraFrameLandscape: string | null
+  defaultGenreFrameLandscape: string | null
   /** Cornici globali per layout (Fresh/Card, portrait). */
   defaultNetworkFrameFresh: string | null
   defaultQualityFrameFresh: string | null
@@ -338,6 +350,10 @@ export interface PosterEditorCtx {
   setDefaultThumbnailFillerBadge: (v: boolean | ((prev: boolean) => boolean)) => void
   /** Layout of the filler banner (`fillStyle`; default `corner`). */
   defaultThumbnailFillerStyle: ThumbnailFillerStyle
+  defaultThumbnailStackFrame: string | null
+  setDefaultThumbnailStackFrame: (v: string | null | ((prev: string | null) => string | null)) => void
+  defaultThumbnailFillerFrame: string | null
+  setDefaultThumbnailFillerFrame: (v: string | null | ((prev: string | null) => string | null)) => void
   setDefaultThumbnailFillerStyle: (v: ThumbnailFillerStyle | ((prev: ThumbnailFillerStyle) => ThumbnailFillerStyle)) => void
   defaultBlurEnabled: boolean
   setDefaultBlurEnabled: (v: boolean | ((prev: boolean) => boolean)) => void
@@ -511,7 +527,9 @@ export interface PosterEditorCtx {
   setDefaultUppercaseBottom: (v: boolean | ((prev: boolean) => boolean)) => void
   /** Maiuscolo badge sopra (extra, ranking/nastro, caption premi) (default OFF). */
   defaultUppercaseTop: boolean
+  defaultSeparateNativeScale: boolean
   setDefaultUppercaseTop: (v: boolean | ((prev: boolean) => boolean)) => void
+  setDefaultSeparateNativeScale: (v: boolean | ((prev: boolean) => boolean)) => void
   /** Colore forzato barra/pill rating separati (default auto, globale). */
   defaultSepColor: SeparateBottomColor
   setDefaultSepColor: (v: SeparateBottomColor) => void
@@ -626,6 +644,9 @@ export interface PosterEditorCtx {
   /** Altezza ombra superiore di default 0-100 (Impostazioni, default 25). */
   defaultTopShadeHeight: number
   setDefaultTopShadeHeight: (v: number | ((prev: number) => number)) => void
+  /** Ombra portata sotto al logo titolo (Impostazioni, default acceso). */
+  defaultLogoShadow: boolean
+  setDefaultLogoShadow: (v: boolean | ((prev: boolean) => boolean)) => void
   blurFade: number
   setBlurFade: (v: number | ((prev: number) => number)) => void
   blurDarkness: number
@@ -758,19 +779,16 @@ export interface PosterEditorCtx {
   setAutoRotateClean: (v: boolean | ((prev: boolean) => boolean)) => void
   /**
    * Provenance of the per-title rotation flag: true = the user explicitly
-   * overrode it (the save persists the boolean), false = the title inherits
-   * the space default (the save omits the field, so the global toggle keeps
-   * governing it — `null` on the wire).
+   * overrode it (the save persists the boolean), false = untouched (the
+   * save omits the field and the saved title does not rotate).
    */
   autoRotateCleanExplicit: boolean
   /** Explicit per-poster ON/OFF: sets the effective value and marks it as an override. */
   setAutoRotateCleanOverride: (v: boolean) => void
-  /** Back to inherit: effective value follows the space default, override cleared. */
-  resetAutoRotateCleanOverride: () => void
   /**
    * Hydration/reset helper: sets effective value + provenance together.
    * Opening a saved title passes `explicit = mapping.autoRotateClean != null`;
-   * a brand-new title passes `explicit = false` (inherit).
+   * a brand-new title passes `explicit = false`.
    */
   setAutoRotateCleanState: (value: boolean, explicit: boolean) => void
   excludedPosters: string[]
@@ -780,6 +798,10 @@ export interface PosterEditorCtx {
   setRotationBackdrops: (v: string[] | ((prev: string[]) => string[])) => void
   autoRotateBackdrop: boolean
   setAutoRotateBackdrop: (v: boolean | ((prev: boolean) => boolean)) => void
+  /** Provenienza: true = scelta per-titolo, false = mai toccata (fermo). */
+  autoRotateBackdropExplicit: boolean
+  setAutoRotateBackdropState: (value: boolean, explicit: boolean) => void
+  setAutoRotateBackdropOverride: (v: boolean) => void
   excludedBackdrops: string[]
   setExcludedBackdrops: (v: string[] | ((prev: string[]) => string[])) => void
 
