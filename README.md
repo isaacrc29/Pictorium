@@ -293,4 +293,5 @@ Setup guides: [index](docs/setup-guides.md) · [Stremio addon](docs/discord-stre
 * This project is AGPL-3.0; external data, artwork, fonts and trademarks keep their own licenses and owners. All trademarks belong to their respective owners; no endorsement by any data provider is claimed.
 * Outstanding notices: per-source license/attribution auditing is not complete (notably local badge/logo assets and Fribb/anime-lists upstream terms). This section will be updated as the audit progresses; it does not claim the legal review is finished.
 * 
+* * 
 * 
